@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import {
   DISCLAIMER_TEXT,
+  SORTEO_PRIZE_TEXT,
   escapeHtml,
   getModelById,
   type ModelId,
@@ -45,12 +46,12 @@ export function buildDeliveryEmailHtml(input: EmailDeliveryInput): string {
   const raffleBlock = input.items.chance10x
     ? `<div style="background:#0d2c5a;border:1px solid #d4a43a;border-radius:10px;padding:18px;margin:20px 0;">
         <p style="margin:0 0 6px;color:#f0c75e;font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;">CHANCE TURBINADA 10X ACTIVADA</p>
-        <p style="margin:0 0 10px;color:#f8fafc;font-size:15px;">¡Tus números de la suerte para el <strong>Sorteo Bicampeón</strong> (camiseta oficial + vaso térmico) fueron multiplicados por 10!</p>
+        <p style="margin:0 0 10px;color:#f8fafc;font-size:15px;">¡Tus números de la suerte para el <strong>Sorteo Bicampeón</strong> (${escapeHtml(SORTEO_PRIZE_TEXT)}) fueron multiplicados por 10!</p>
         <p style="margin:0;color:#90d8f7;font-family:monospace;font-size:14px;line-height:1.7;">${input.raffleNumbers.map(escapeHtml).join(' · ')}</p>
       </div>`
     : `<div style="background:#0b2247;border:1px solid #26a9e0;border-radius:10px;padding:18px;margin:20px 0;">
         <p style="margin:0 0 6px;color:#66c9f0;font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;">PARTICIPACIÓN EN EL SORTEO BICAMPEÓN</p>
-        <p style="margin:0 0 8px;color:#f8fafc;font-size:15px;">Ya estás participando por la <strong>camiseta oficial del Cruz Azul + vaso térmico</strong> con tu número de la suerte:</p>
+        <p style="margin:0 0 8px;color:#f8fafc;font-size:15px;">Ya estás participando por la <strong>${escapeHtml(SORTEO_PRIZE_TEXT)}</strong> con tu número de la suerte:</p>
         <p style="margin:0;color:#f0c75e;font-family:monospace;font-size:16px;font-weight:700;">${escapeHtml(input.raffleNumbers[0] ?? 'SB-2026-0001')}</p>
       </div>`;
 
@@ -146,7 +147,11 @@ export async function sendDeliveryEmail(
   const subject = 'Tu certificado DNA Celeste está listo 🏆';
   const html = buildDeliveryEmailHtml(input);
   const htmlPath = path.resolve(input.deliveryDir, 'email.html');
-  fs.writeFileSync(htmlPath, html, 'utf8');
+  try {
+    fs.writeFileSync(htmlPath, html, 'utf8');
+  } catch (err) {
+    console.warn('[emailService] Could not write email preview HTML:', err);
+  }
 
   const textLines = [
     `¡Felicidades, ${input.buyerName}!`,
@@ -154,8 +159,8 @@ export async function sendDeliveryEmail(
     `Descarga tu certificado PDF: ${input.certificatePdfUrl}`,
     input.credencialPdfUrl ? `Descarga tu Credencial Cementera PDF: ${input.credencialPdfUrl}` : '',
     input.items.chance10x
-      ? `Chance Turbinada 10X activada. Tus números del Sorteo Bicampeón: ${input.raffleNumbers.join(', ')}`
-      : `Participas en el Sorteo Bicampeón con el número: ${input.raffleNumbers[0]}`,
+      ? `Chance Turbinada 10X activada. Tus números del Sorteo Bicampeón (${SORTEO_PRIZE_TEXT}): ${input.raffleNumbers.join(', ')}`
+      : `Participas en el Sorteo Bicampeón (${SORTEO_PRIZE_TEXT}) con el número: ${input.raffleNumbers[0]}`,
     `Bono secreto revelado: 5 wallpapers 1080×1920 para celular:`,
     ...input.wallpaperUrls.map((u, i) => `  Wallpaper 0${i + 1}: ${u}`),
     '',

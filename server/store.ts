@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { Pool } from 'pg';
 import type { ModelId, PurchasedItems, QuizAnswers } from '../shared/constants.ts';
@@ -734,8 +735,21 @@ export function resolveSafeDeliveryDir(orderId: string): string {
   if (!resolved.startsWith(DELIVERIES_DIR + path.sep)) {
     throw new Error('Unsafe path resolution');
   }
-  if (!fs.existsSync(resolved)) {
-    fs.mkdirSync(resolved, { recursive: true });
+  try {
+    if (!fs.existsSync(resolved)) {
+      fs.mkdirSync(resolved, { recursive: true });
+    }
+    return resolved;
+  } catch (err) {
+    console.warn('[store] Falling back to tmpdir for delivery assets:', err);
+    const tmpBase = path.resolve(os.tmpdir(), 'dna-celeste-deliveries');
+    const tmpResolved = path.resolve(tmpBase, sanitized);
+    if (!tmpResolved.startsWith(tmpBase + path.sep)) {
+      throw new Error('Unsafe path resolution');
+    }
+    if (!fs.existsSync(tmpResolved)) {
+      fs.mkdirSync(tmpResolved, { recursive: true });
+    }
+    return tmpResolved;
   }
-  return resolved;
 }

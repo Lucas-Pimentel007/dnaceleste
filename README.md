@@ -1,6 +1,6 @@
 # DNA Celeste — Certificado de Cruzazulino de Corazón
 
-Sistema completo full-stack (React + Vite + Express + TypeScript) estructurado como **funil de quiz** (pantalla inicial mínima → 3 preguntas → resultado → elección de modelo → loading → penalti → oferta con order bumps), checkout externo en USD (Cakto), recepción segura de webhook V2, generación automática de PDFs sin marca de agua, entrega por correo con Resend, cola de entrega por WhatsApp y registro de participantes del sorteo en base de datos.
+Sistema completo full-stack (React + Vite + Express + TypeScript) estructurado como **funil de quiz** (pantalla inicial mínima → 3 preguntas → resultado → elección de modelo → loading → penalti → oferta), checkout externo en USD (Cakto, donde se configuran los order bumps), recepción segura de webhook V2, generación automática de PDFs sin marca de agua, entrega por correo con Resend, cola de entrega por WhatsApp y registro de participantes del sorteo en base de datos.
 
 > **Aviso legal:** Producto conmemorativo independiente, sin valor oficial.
 
@@ -65,8 +65,7 @@ Copia `.env.example` a `.env` y configura:
 
 ## Cómo probar el flujo completo
 
-1. Recorre el funil en el navegador: pantalla inicial minimalista → 3 preguntas → resultado → nombre/correo → elección de modelo → loading → penalti → oferta con order bumps.
-2. En el pie de página abre **Panel de pruebas**.
-3. Pulsa **Simular compra aprobada** para verificar webhook V2, generación de PDFs sin marca de agua, 5 wallpapers 1080×1920, correo en español, registro en participantes del sorteio (10 números con Chance 10X/bundle) y fila pendiente de WhatsApp.
-4. Usa **Probar idempotencia** para comprobar que reenviar el mismo ID no duplica la entrega.
-5. Marca **Simular sesión no encontrada** para comprobar el fallback al Modelo 01 y el log de alertas.
+1. Recorre el funil en el navegador: pantalla inicial minimalista → 3 preguntas → resultado (solo nombre) → elección de modelo → loading → penalti → oferta (sin order bumps en la página ni rodapé).
+2. Envía un evento firmado `POST /api/webhook/cakto` con `event: "purchase_approved"` (o usa `POST /api/dev/simulate-webhook` en desarrollo) para verificar la generación de PDFs sin marca de agua, 5 wallpapers 1080×1920, correo en español (premio del Sorteo Bicampeón: camiseta oficial del Cruz Azul + vaso térmico + taza + llavero) y fila pendiente de WhatsApp.
+3. Reenvía el mismo `id` del pedido para comprobar que la idempotencia evita entregas duplicadas.
+4. Envía un `callback` inexistente para comprobar el fallback al Modelo 01 Bicampeón 2026 con los datos del comprador del webhook.

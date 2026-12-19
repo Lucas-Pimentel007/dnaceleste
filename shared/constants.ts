@@ -1,5 +1,8 @@
 export const DISCLAIMER_TEXT = 'Producto conmemorativo independiente, sin valor oficial';
 
+export const SORTEO_PRIZE_TEXT =
+  'camiseta oficial del Cruz Azul + vaso térmico + taza + llavero';
+
 export const DEFAULT_CHECKOUT_URL = 'https://pay.cakto.com.br/392vquc_1499806';
 
 export const TRACKING_PARAMS = [
@@ -52,6 +55,8 @@ export const CAKTO_PRODUCTS = {
   chance10x: {
     id: '5463bc5a-df6e-4407-9b9a-dc0c622e1b33',
     name: 'Chance Turbinada 10X',
+    description:
+      'Multiplica por 10 tus números de la suerte en el Sorteo Bicampeón: camiseta oficial del Cruz Azul + vaso térmico + taza + llavero.',
     priceUsd: 6.9,
   },
   bundle: {

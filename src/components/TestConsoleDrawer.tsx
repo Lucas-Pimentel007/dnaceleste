@@ -208,7 +208,9 @@ export function TestConsoleDrawer({
                   onChange={(e) => setIncludeChance10x(e.target.checked)}
                   className="accent-[#26a9e0]"
                 />
-                <span className={includeBundle ? 'opacity-50' : ''}>Chance Turbinada 10X</span>
+                <span className={includeBundle ? 'opacity-50' : ''}>
+                  Chance Turbinada 10X (camiseta + vaso térmico + taza + llavero)
+                </span>
               </label>
             </div>
 

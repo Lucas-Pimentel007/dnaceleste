@@ -9,11 +9,8 @@ import {
   Gift,
   Lock,
   Mail,
-  MessageCircle,
   ShieldCheck,
-  Star,
   Trophy,
-  Zap,
 } from 'lucide-react';
 import {
   ASSET_URLS,
@@ -25,6 +22,7 @@ import {
   QUIZ_P1_OPTIONS,
   QUIZ_P2_OPTIONS,
   QUIZ_P3_OPTIONS,
+  SORTEO_PRIZE_TEXT,
   TRACKING_PARAMS,
   buildCheckoutUrl,
   formatDateEsMx,
@@ -39,10 +37,8 @@ import {
   type QuizAnswers,
 } from '../shared/constants';
 import { CertificateCanvas } from './components/CertificateCanvas';
-import { CredencialCanvas } from './components/CredencialCanvas';
 import { PenaltyGameModal } from './components/PenaltyGameModal';
 import { SafeImage } from './components/SafeImage';
-import { TestConsoleDrawer } from './components/TestConsoleDrawer';
 
 type FunnelStep = 'home' | 'quiz' | 'result' | 'models' | 'loading' | 'offer';
 
@@ -57,7 +53,7 @@ const FAQ_ITEMS = [
   },
   {
     q: '¿Cómo participo en el Sorteo Bicampeón?',
-    a: 'Al garantizar tu certificado quedas registrado automáticamente con tu número de la suerte para el sorteo de la camiseta oficial del Cruz Azul y el vaso térmico.',
+    a: `Al garantizar tu certificado quedas registrado automáticamente con tu número de la suerte para el sorteo de la ${SORTEO_PRIZE_TEXT}.`,
   },
   {
     q: '¿Puedo corregir mi nombre antes de comprar?',
@@ -128,15 +124,8 @@ export default function App() {
   // Offer timer (12:00)
   const [secondsLeft, setSecondsLeft] = useState(12 * 60);
 
-  // Order bumps state
-  const [bumpWhatsapp, setBumpWhatsapp] = useState(false);
-  const [bumpCredencial, setBumpCredencial] = useState(false);
-  const [bumpChance10x, setBumpChance10x] = useState(false);
-  const [bumpBundle, setBumpBundle] = useState(false);
-
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [checkoutBaseUrl, setCheckoutBaseUrl] = useState(DEFAULT_CHECKOUT_URL);
-  const [testDrawerOpen, setTestDrawerOpen] = useState(false);
 
   const trackingRef = useRef<Record<string, string>>(captureInitialTrackingParams());
   const toastTimerRef = useRef<number | null>(null);
@@ -180,28 +169,6 @@ export default function App() {
       window.clearTimeout(t4);
     };
   }, [step]);
-
-  // Sync bump choices to saved session
-  useEffect(() => {
-    if (!sessionId || step !== 'offer') return;
-    const controller = new AbortController();
-    fetch(`/api/sessions/${sessionId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        selectedBumps: {
-          whatsapp: bumpBundle || bumpWhatsapp,
-          credencial: bumpBundle || bumpCredencial,
-          chance10x: bumpBundle || bumpChance10x,
-          bundle: bumpBundle,
-        },
-      }),
-      signal: controller.signal,
-    }).catch(() => {
-      // non-fatal sync error
-    });
-    return () => controller.abort();
-  }, [sessionId, step, bumpWhatsapp, bumpCredencial, bumpChance10x, bumpBundle]);
 
   const showAchievementToast = (message: string) => {
     setToast(message);
@@ -383,50 +350,6 @@ export default function App() {
     setSecondsLeft(12 * 60);
     setStep('offer');
     scrollToTop();
-  };
-
-  // Order bump pricing calculations (max ticket US$ 19,90)
-  const totalUsd = useMemo(() => {
-    const base = CAKTO_PRODUCTS.main.priceUsd;
-    if (bumpBundle) return Number((base + CAKTO_PRODUCTS.bundle.priceUsd).toFixed(2));
-    let extras = 0;
-    if (bumpWhatsapp) extras += CAKTO_PRODUCTS.whatsapp.priceUsd;
-    if (bumpCredencial) extras += CAKTO_PRODUCTS.credencial.priceUsd;
-    if (bumpChance10x) extras += CAKTO_PRODUCTS.chance10x.priceUsd;
-    // Automatically cap display at bundle if all 3 are checked individually
-    if (bumpWhatsapp && bumpCredencial && bumpChance10x) {
-      return Number((base + CAKTO_PRODUCTS.bundle.priceUsd).toFixed(2));
-    }
-    return Number((base + extras).toFixed(2));
-  }, [bumpBundle, bumpWhatsapp, bumpCredencial, bumpChance10x]);
-
-  const toggleIndividualBump = (which: 'whatsapp' | 'credencial' | 'chance10x') => {
-    if (bumpBundle) {
-      setBumpBundle(false);
-      setBumpWhatsapp(which !== 'whatsapp');
-      setBumpCredencial(which !== 'credencial');
-      setBumpChance10x(which !== 'chance10x');
-      return;
-    }
-    if (which === 'whatsapp') setBumpWhatsapp((v) => !v);
-    if (which === 'credencial') setBumpCredencial((v) => !v);
-    if (which === 'chance10x') setBumpChance10x((v) => !v);
-  };
-
-  const toggleBundle = () => {
-    setBumpBundle((prev) => {
-      const next = !prev;
-      if (next) {
-        setBumpWhatsapp(true);
-        setBumpCredencial(true);
-        setBumpChance10x(true);
-      } else {
-        setBumpWhatsapp(false);
-        setBumpCredencial(false);
-        setBumpChance10x(false);
-      }
-      return next;
-    });
   };
 
   const checkoutHref = useMemo(() => {
@@ -899,7 +822,7 @@ export default function App() {
                   SORTEO BICAMPEÓN
                 </p>
                 <p className="text-xs text-slate-200 mt-0.5 leading-snug">
-                  En unos segundos te espera un desafío de penalti para ganar un descuento exclusivo y participar por la camiseta oficial + vaso térmico.
+                  En unos segundos te espera un desafío de penalti para ganar un descuento exclusivo y participar por la {SORTEO_PRIZE_TEXT}.
                 </p>
               </div>
             </div>
@@ -993,7 +916,7 @@ export default function App() {
                         SORTEO BICAMPEÓN
                       </p>
                       <h3 className="font-display text-3xl font-extrabold text-white">
-                        Camiseta oficial + vaso térmico
+                        Camiseta oficial + vaso térmico + taza + llavero
                       </h3>
                     </div>
                     <p className="text-xs font-mono font-bold text-[#f0c75e] tabular-nums">
@@ -1023,6 +946,12 @@ export default function App() {
                       />
                     </div>
                   </div>
+                  <p className="text-xs text-slate-300 text-center">
+                    Premio completo: <strong className="text-white">camiseta oficial del Cruz Azul</strong> ·{' '}
+                    <strong className="text-white">vaso térmico</strong> ·{' '}
+                    <strong className="text-white">taza</strong> ·{' '}
+                    <strong className="text-white">llavero</strong>
+                  </p>
 
                   <div>
                     <div className="flex items-center justify-between text-xs font-semibold mb-1.5 tabular-nums">
@@ -1036,7 +965,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Right: Pricing Anchor + Ladder Order Bumps + Checkout CTA */}
+              {/* Right: Pricing Anchor + Checkout CTA */}
               <div className="lg:col-span-5 space-y-5">
                 <div className="rounded-2xl border border-[#d4a43a]/50 bg-[#0b1e3d] p-6 space-y-5 shadow-2xl">
                   <div className="text-center border-b border-white/10 pb-5">
@@ -1054,174 +983,6 @@ export default function App() {
                     <p className="text-xs text-slate-300 mt-1">
                       Pago único en dólares estadounidenses (USD)
                     </p>
-                  </div>
-
-                  {/* Order Bumps Ladder */}
-                  <div className="space-y-3">
-                    <p className="text-xs font-bold tracking-[0.16em] text-[#90d8f7]">
-                      MEJORA TU EDICIÓN (OPCIONAL)
-                    </p>
-
-                    {/* Bump 1: WhatsApp */}
-                    <button
-                      type="button"
-                      onClick={() => toggleIndividualBump('whatsapp')}
-                      className={`w-full text-left p-4 rounded-xl border transition cursor-pointer ${
-                        bumpBundle || bumpWhatsapp
-                          ? 'border-[#26a9e0] bg-[#0e2d61]'
-                          : 'border-white/15 bg-[#061126] hover:border-white/30'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <input
-                          type="checkbox"
-                          readOnly
-                          checked={bumpBundle || bumpWhatsapp}
-                          className="mt-1 accent-[#26a9e0] w-4 h-4 pointer-events-none"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-sm text-white flex items-center gap-1.5">
-                              <MessageCircle className="w-4 h-4 text-[#22c55e] shrink-0" />
-                              <span>Entrega por WhatsApp</span>
-                            </span>
-                            <span className="font-mono text-sm font-bold text-[#f0c75e] whitespace-nowrap tabular-nums">
-                              + {formatUsd(CAKTO_PRODUCTS.whatsapp.priceUsd)}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-300 mt-1">
-                            Recibe tu certificado también directo en tu WhatsApp con atención prioritaria.
-                          </p>
-                        </div>
-                      </div>
-                    </button>
-
-                    {/* Bump 2: Credencial Cementera with live preview */}
-                    <div
-                      className={`rounded-xl border transition overflow-hidden ${
-                        bumpBundle || bumpCredencial
-                          ? 'border-[#d4a43a] bg-[#0e2d61]'
-                          : 'border-white/15 bg-[#061126] hover:border-white/30'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => toggleIndividualBump('credencial')}
-                        className="w-full text-left p-4 cursor-pointer"
-                      >
-                        <div className="flex items-start gap-3">
-                          <input
-                            type="checkbox"
-                            readOnly
-                            checked={bumpBundle || bumpCredencial}
-                            className="mt-1 accent-[#d4a43a] w-4 h-4 pointer-events-none"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-sm text-white">
-                                Credencial Cementera
-                              </span>
-                              <span className="font-mono text-sm font-bold text-[#f0c75e] whitespace-nowrap tabular-nums">
-                                + {formatUsd(CAKTO_PRODUCTS.credencial.priceUsd)}
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-300 mt-1">
-                              Tarjeta horizontal azul y dorada con tu mascota, numeración y «{profile.aficionadoDesde}».
-                            </p>
-                          </div>
-                        </div>
-                      </button>
-                      <div className="px-4 pb-4">
-                        <CredencialCanvas
-                          name={name}
-                          certificateNumber={certificateNumber}
-                          aficionadoDesde={profile.aficionadoDesde}
-                          profileTitle={profile.title}
-                          dateText={issuedDate}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Bump 3: Chance Turbinada 10X */}
-                    <button
-                      type="button"
-                      onClick={() => toggleIndividualBump('chance10x')}
-                      className={`w-full text-left p-4 rounded-xl border transition cursor-pointer ${
-                        bumpBundle || bumpChance10x
-                          ? 'border-[#26a9e0] bg-[#0e2d61]'
-                          : 'border-white/15 bg-[#061126] hover:border-white/30'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <input
-                          type="checkbox"
-                          readOnly
-                          checked={bumpBundle || bumpChance10x}
-                          className="mt-1 accent-[#26a9e0] w-4 h-4 pointer-events-none"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-sm text-white flex items-center gap-1.5">
-                              <Zap className="w-4 h-4 text-[#f0c75e] shrink-0" />
-                              <span>Chance Turbinada 10X</span>
-                            </span>
-                            <span className="font-mono text-sm font-bold text-[#f0c75e] whitespace-nowrap tabular-nums">
-                              + {formatUsd(CAKTO_PRODUCTS.chance10x.priceUsd)}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-300 mt-1">
-                            Multiplica por 10 tus números de la suerte en el Sorteo Bicampeón.
-                          </p>
-                        </div>
-                      </div>
-                    </button>
-
-                    {/* Bump 4: ¡Llévate todo! Bundle */}
-                    <button
-                      type="button"
-                      onClick={toggleBundle}
-                      className={`w-full text-left p-4 rounded-xl border-2 transition cursor-pointer ${
-                        bumpBundle
-                          ? 'border-[#f0c75e] bg-gradient-to-br from-[#193b75] to-[#0b1e3d]'
-                          : 'border-[#d4a43a]/60 bg-[#081933] hover:border-[#f0c75e]'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <input
-                          type="checkbox"
-                          readOnly
-                          checked={bumpBundle}
-                          className="mt-1 accent-[#f0c75e] w-4 h-4 pointer-events-none"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-extrabold text-sm text-[#f7dc8d] flex items-center gap-1.5">
-                              <Star className="w-4 h-4 fill-[#f0c75e] text-[#f0c75e] shrink-0" />
-                              <span>¡Llévate todo!</span>
-                            </span>
-                            <span className="font-mono text-sm font-bold text-white whitespace-nowrap tabular-nums">
-                              + {formatUsd(CAKTO_PRODUCTS.bundle.priceUsd)}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-200 mt-1 tabular-nums">
-                            Los 3 extras juntos por{' '}
-                            <strong>{formatUsd(CAKTO_PRODUCTS.bundle.priceUsd)}</strong> (por separado{' '}
-                            <span className="line-through text-slate-400">
-                              {formatUsd(CAKTO_PRODUCTS.bundle.separateTotalUsd)}
-                            </span>
-                            ). <strong className="text-[#f0c75e]">Ahorras {formatUsd(CAKTO_PRODUCTS.bundle.savingsUsd)}</strong>.
-                          </p>
-                        </div>
-                      </div>
-                    </button>
-                  </div>
-
-                  {/* Dynamic Total */}
-                  <div className="border-t border-white/10 pt-4 flex items-center justify-between">
-                    <span className="text-sm font-semibold text-slate-300">Total estimado</span>
-                    <span className="font-display text-4xl font-extrabold text-white tabular-nums">
-                      {formatUsd(totalUsd)}
-                    </span>
                   </div>
 
                   {/* Checkout CTA Link (external Cakto with callback + tracking params preserved) */}
@@ -1249,10 +1010,6 @@ export default function App() {
                       Garantía 7 días
                     </span>
                   </div>
-
-                  <p className="text-[11px] text-center text-slate-400">
-                    Todos los extras opcionales también se pueden agregar en la pantalla de pago seguro (ticket máximo {formatUsd(19.9)}).
-                  </p>
                 </div>
 
                 {/* Guarantee Box */}
@@ -1305,42 +1062,17 @@ export default function App() {
                 })}
               </div>
             </div>
+
+            {/* Small independent disclaimer text (no footer anywhere) */}
+            <p className="text-[11px] text-slate-400 text-center pt-2">
+              {DISCLAIMER_TEXT}
+            </p>
           </section>
         )}
       </main>
 
       {/* Penalty Minigame Modal */}
       {showPenalty && <PenaltyGameModal onClaimPrize={handleClaimPenaltyPrize} />}
-
-      {/* Discreet Operator Test Drawer */}
-      <TestConsoleDrawer
-        open={testDrawerOpen}
-        onClose={() => setTestDrawerOpen(false)}
-        activeSessionId={sessionId}
-        activeName={name}
-        activeEmail=""
-      />
-
-      {/* Footer ONLY on Offer screen (never on quiz funnel steps) */}
-      {step === 'offer' && (
-        <footer className="border-t border-white/10 bg-[#040b18] py-8 px-4 sm:px-6 mt-auto">
-          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-            <div>
-              <p className="font-display text-lg font-bold tracking-wide text-white">
-                DNA CELESTE · 2026
-              </p>
-              <p className="text-xs text-slate-400 mt-0.5">{DISCLAIMER_TEXT}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setTestDrawerOpen(true)}
-              className="text-xs text-slate-500 hover:text-slate-300 underline underline-offset-4 cursor-pointer"
-            >
-              Panel de pruebas
-            </button>
-          </div>
-        </footer>
-      )}
     </div>
   );
 }
