@@ -1,0 +1,6 @@
+{
+  "name": "DNA Celeste — Certificado de Cruzazulino de Corazón",
+  "description": "Sistema completo de certificado conmemorativo personalizado para aficionados del Cruz Azul con quiz identitario, vista previa en tiempo real, checkout en USD, webhook Cakto, generación de PDF y entrega por correo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
