@@ -412,7 +412,7 @@ export default function App() {
             <div className="flex-1 min-h-0 w-full max-w-5xl mx-auto px-4 sm:px-6 flex flex-col lg:grid lg:grid-cols-12 items-center justify-center gap-4 sm:gap-6 lg:gap-10 py-3">
               {/* Hero Fan Image */}
               <div className="w-full max-w-[340px] sm:max-w-[420px] lg:max-w-none lg:col-span-6 lg:order-2 flex items-center justify-center">
-                <div className="relative w-full max-h-[38dvh] lg:max-h-[60dvh] rounded-2xl overflow-hidden border border-[#d4a43a]/35 bg-[#0b1e3d] shadow-[0_20px_60px_rgba(0,0,0,0.55)] aspect-[4/3]">
+                <div className="relative w-full max-h-[38dvh] lg:max-h-[60dvh] flex items-center justify-center">
                   <SafeImage
                     src={ASSET_URLS.hero}
                     alt="Colección de 4 modelos de certificados conmemorativos DNA Celeste Edición Bicampeón 2026"
@@ -420,7 +420,7 @@ export default function App() {
                     fetchPriority="high"
                     width={2703}
                     height={2035}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full max-h-[38dvh] lg:max-h-[60dvh] object-contain"
                   />
                 </div>
               </div>

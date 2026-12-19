@@ -140,23 +140,12 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
                   transform: `translateX(-50%) ${activeCorner ? activeCorner.keeperDive : ''}`,
                 }}
               >
-                <svg width="64" height="92" viewBox="0 0 64 92" fill="none" aria-hidden="true">
-                  {/* Gloves / Arms */}
-                  <line x1="8" y1="30" x2="24" y2="38" stroke="#f59e0b" strokeWidth="7" strokeLinecap="round" />
-                  <line x1="56" y1="30" x2="40" y2="38" stroke="#f59e0b" strokeWidth="7" strokeLinecap="round" />
-                  <circle cx="7" cy="29" r="5" fill="#f8fafc" />
-                  <circle cx="57" cy="29" r="5" fill="#f8fafc" />
-                  {/* Jersey */}
-                  <rect x="20" y="30" width="24" height="28" rx="6" fill="#e11d48" />
-                  {/* Shorts */}
-                  <rect x="21" y="56" width="22" height="13" rx="3" fill="#0f172a" />
-                  {/* Legs */}
-                  <line x1="26" y1="68" x2="24" y2="87" stroke="#f8fafc" strokeWidth="6" strokeLinecap="round" />
-                  <line x1="38" y1="68" x2="40" y2="87" stroke="#f8fafc" strokeWidth="6" strokeLinecap="round" />
-                  {/* Head */}
-                  <circle cx="32" cy="18" r="10" fill="#fde68a" />
-                  <path d="M23 16c0-5 4-9 9-9s9 4 9 9" fill="#1e293b" />
-                </svg>
+                <img
+                  src="https://i.ibb.co/S4rf7kWr/FILE-8.webp"
+                  alt="Portero"
+                  draggable={false}
+                  className="h-[92px] w-auto max-w-[120px] object-contain select-none"
+                />
               </div>
             </div>
 
