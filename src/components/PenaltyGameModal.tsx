@@ -119,7 +119,7 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
                   disabled={Boolean(chosenCorner)}
                   onClick={() => handleShoot(corner.id)}
                   aria-label={corner.label}
-                  className={`absolute ${corner.targetClass} w-12 h-12 min-w-[44px] min-h-[44px] rounded-full border-2 border-[#f0c75e] bg-[#061126]/65 flex items-center justify-center transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-[#f0c75e] ${
+                  className={`absolute ${corner.targetClass} z-20 w-12 h-12 min-w-[44px] min-h-[44px] rounded-full border-2 border-[#f0c75e] bg-[#061126]/65 flex items-center justify-center transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-[#f0c75e] ${
                     chosenCorner
                       ? chosenCorner === corner.id
                         ? 'scale-110 bg-[#f0c75e]/40'
@@ -135,7 +135,7 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
 
               {/* Goalkeeper diving opposite way */}
               <div
-                className="absolute left-1/2 bottom-0 -translate-x-1/2 transition-transform duration-500 ease-out pointer-events-none"
+                className="absolute left-1/2 bottom-0 h-[88%] z-10 flex items-end justify-center transition-transform duration-500 ease-out pointer-events-none"
                 style={{
                   transform: `translateX(-50%) ${activeCorner ? activeCorner.keeperDive : ''}`,
                 }}
@@ -144,7 +144,7 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
                   src="https://i.ibb.co/S4rf7kWr/FILE-8.webp"
                   alt="Portero"
                   draggable={false}
-                  className="h-[92px] w-auto max-w-[120px] object-contain select-none"
+                  className="h-full w-auto max-w-none object-contain object-bottom select-none"
                 />
               </div>
             </div>

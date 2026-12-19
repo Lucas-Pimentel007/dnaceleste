@@ -486,14 +486,22 @@ export default function App() {
 
             <div className="flex-1 min-h-0 flex flex-col justify-center py-2">
               {quizIndex === 0 && (
-                <div className="rounded-2xl border border-white/12 bg-[#0b1e3d] p-5 sm:p-7">
-                  <p className="text-[11px] font-bold tracking-[0.2em] text-[#66c9f0] mb-1.5">
+                <div className="rounded-2xl border border-white/12 bg-[#0b1e3d] p-4 sm:p-6 flex flex-col max-h-full overflow-hidden">
+                  <div className="w-full aspect-video max-h-[24dvh] rounded-xl overflow-hidden bg-[#061126] mb-3 shrink-0">
+                    <SafeImage
+                      src="https://i.ibb.co/wZfyxtRT/FILE-2.webp"
+                      alt="Origen de tu pasión por el Cruz Azul"
+                      loading="eager"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <p className="text-[11px] font-bold tracking-[0.2em] text-[#66c9f0] mb-1">
                     ORIGEN DE TU PASIÓN
                   </p>
-                  <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-white leading-tight mb-5 text-balance">
+                  <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-white leading-tight mb-3 text-balance">
                     ¿Cómo nació tu pasión por el Cruz Azul?
                   </h2>
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     {QUIZ_P1_OPTIONS.map((opt) => {
                       const active = p1 === opt.value;
                       return (
@@ -501,7 +509,7 @@ export default function App() {
                           key={opt.value}
                           type="button"
                           onClick={() => handleQuizAnswer(0, opt.value, opt.toast)}
-                          className={`w-full min-h-[52px] px-4 py-3 rounded-xl border text-left font-semibold text-sm sm:text-base flex items-center justify-between gap-3 transition cursor-pointer ${
+                          className={`w-full min-h-[46px] px-4 py-2.5 rounded-xl border text-left font-semibold text-xs sm:text-sm flex items-center justify-between gap-3 transition cursor-pointer ${
                             active
                               ? 'border-[#f0c75e] bg-[#f0c75e]/15 text-white'
                               : 'border-white/12 bg-[#061126] text-slate-100 hover:border-[#26a9e0] hover:bg-[#092147]'
