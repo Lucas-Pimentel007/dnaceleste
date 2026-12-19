@@ -7,7 +7,7 @@ import {
   resolvePurchasedItemsFromProductIds,
   type ModelId,
 } from '../shared/constants.ts';
-import { sendDeliveryEmail } from './emailService.ts';
+import { sendDeliveryEmail, type WallpaperAttachment } from './emailService.ts';
 import {
   generateBonusWallpaperPng,
   generateCertificatePdf,
@@ -46,12 +46,22 @@ export interface CaktoOrderItem {
 
 export interface CaktoWebhookPayload {
   event?: string;
+  secret?: string;
   data?: CaktoOrderItem | CaktoOrderItem[];
 }
 
 export interface VerifySignatureResult {
   valid: boolean;
   reason?: string;
+}
+
+export function extractCaktoSignatureHex(signatureHeader: string): string {
+  const raw = signatureHeader.trim();
+  const v1Match = raw.match(/(?:^|[,\s;])v1=([a-f0-9]{64})(?:$|[,\s;])/i);
+  if (v1Match) return v1Match[1];
+  const shaMatch = raw.match(/(?:^|[,\s;])sha256=([a-f0-9]{64})(?:$|[,\s;])/i);
+  if (shaMatch) return shaMatch[1];
+  return raw;
 }
 
 export function verifyCaktoSignature(
@@ -64,7 +74,8 @@ export function verifyCaktoSignature(
     return { valid: false, reason: 'Missing X-Cakto-Timestamp or X-Cakto-Signature header' };
   }
 
-  const tsNum = Number(timestampHeader.trim());
+  const tsTrimmed = timestampHeader.trim();
+  const tsNum = Number(tsTrimmed);
   if (!Number.isFinite(tsNum) || tsNum <= 0) {
     return { valid: false, reason: 'Invalid X-Cakto-Timestamp header' };
   }
@@ -76,28 +87,37 @@ export function verifyCaktoSignature(
     return { valid: false, reason: 'Webhook timestamp outside 5-minute window' };
   }
 
-  const providedHex = signatureHeader.trim().replace(/^sha256=/i, '');
+  const providedHex = extractCaktoSignatureHex(signatureHeader);
   if (!/^[a-f0-9]{64}$/i.test(providedHex)) {
     return { valid: false, reason: 'Malformed X-Cakto-Signature format' };
   }
 
-  const signedPayload = Buffer.concat([
-    Buffer.from(`${timestampHeader.trim()}.`, 'utf8'),
-    rawBody,
-  ]);
+  const signedPayload = Buffer.concat([Buffer.from(`${tsTrimmed}.`, 'utf8'), rawBody]);
 
-  const expectedHex = crypto
+  const expectedDigest = crypto
     .createHmac('sha256', secret)
     .update(signedPayload)
-    .digest('hex');
+    .digest();
 
-  const a = Buffer.from(providedHex.toLowerCase(), 'hex');
-  const b = Buffer.from(expectedHex.toLowerCase(), 'hex');
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  const providedDigest = Buffer.from(providedHex.toLowerCase(), 'hex');
+  if (
+    providedDigest.length !== expectedDigest.length ||
+    !crypto.timingSafeEqual(providedDigest, expectedDigest)
+  ) {
     return { valid: false, reason: 'Invalid HMAC-SHA256 signature' };
   }
 
   return { valid: true };
+}
+
+export function verifyCaktoBodySecret(payloadSecret: unknown, secret: string): boolean {
+  if (typeof payloadSecret !== 'string') return false;
+  const provided = Buffer.from(payloadSecret.trim(), 'utf8');
+  const expected = Buffer.from(secret.trim(), 'utf8');
+  if (provided.length === 0 || provided.length !== expected.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(provided, expected);
 }
 
 function generateRaffleNumbers(orderId: string, count: number): string[] {
@@ -240,38 +260,59 @@ export async function processCaktoPurchaseEvent(
   const issuedDate = formatDateEsMx(new Date());
   const deliveryDir = resolveSafeDeliveryDir(orderId);
 
-  // High-resolution Certificate PDF WITHOUT watermark
-  const certificatePdf = await generateCertificatePdf({
-    name: buyerName,
-    dateText: issuedDate,
-    certificateNumber,
-    modelId,
-  });
+  const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
+  const certificatePdfUrl = `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/certificate.pdf`;
+  const credencialPdfUrl = items.credencial
+    ? `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/credencial.pdf`
+    : undefined;
+
+  // Generate watermark-free Certificate PDF, optional Credencial PDF, and all 5 wallpapers in parallel
+  const [certificatePdf, credencialPdf, wallpaperBuffers] = await Promise.all([
+    generateCertificatePdf({
+      name: buyerName,
+      dateText: issuedDate,
+      certificateNumber,
+      modelId,
+    }),
+    items.credencial
+      ? generateCredencialPdf({
+          name: buyerName,
+          certificateNumber,
+          aficionadoDesde,
+          profileTitle,
+          dateText: issuedDate,
+        })
+      : Promise.resolve(undefined),
+    Promise.all(
+      [1, 2, 3, 4, 5].map((index) =>
+        generateBonusWallpaperPng({
+          index,
+          name: buyerName,
+          certificateNumber,
+        }).then((buffer): WallpaperAttachment => ({ index, buffer }))
+      )
+    ),
+  ]);
+
+  // Cache generated artifacts to disk (non-fatal on read-only/ephemeral runtimes)
   try {
     fs.writeFileSync(path.resolve(deliveryDir, 'certificate.pdf'), certificatePdf);
   } catch (err) {
     console.warn('[webhookHandler] Could not cache certificate.pdf to disk:', err);
   }
-
-  const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
-  const certificatePdfUrl = `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/certificate.pdf`;
-
-  let credencialPdf: Buffer | undefined;
-  let credencialPdfUrl: string | undefined;
-  if (items.credencial) {
-    credencialPdf = await generateCredencialPdf({
-      name: buyerName,
-      certificateNumber,
-      aficionadoDesde,
-      profileTitle,
-      dateText: issuedDate,
-    });
+  if (credencialPdf) {
     try {
       fs.writeFileSync(path.resolve(deliveryDir, 'credencial.pdf'), credencialPdf);
     } catch (err) {
       console.warn('[webhookHandler] Could not cache credencial.pdf to disk:', err);
     }
-    credencialPdfUrl = `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/credencial.pdf`;
+  }
+  for (const wp of wallpaperBuffers) {
+    try {
+      fs.writeFileSync(path.resolve(deliveryDir, `wallpaper-${wp.index}.png`), wp.buffer);
+    } catch (err) {
+      console.warn(`[webhookHandler] Could not cache wallpaper-${wp.index}.png to disk:`, err);
+    }
   }
 
   const wallpaperUrls = [1, 2, 3, 4, 5].map(
@@ -297,7 +338,7 @@ export async function processCaktoPurchaseEvent(
     createdAt: nowIso,
   });
 
-  // Always send email delivery (never blocked by WhatsApp)
+  // Always send email delivery via Brevo (never blocked by WhatsApp)
   const emailResult = await sendDeliveryEmail({
     orderId,
     toEmail: targetEmail,
@@ -310,6 +351,7 @@ export async function processCaktoPurchaseEvent(
     raffleNumbers,
     certificatePdf,
     credencialPdf,
+    wallpapers: wallpaperBuffers,
     certificatePdfUrl,
     credencialPdfUrl,
     wallpaperUrls,
@@ -320,7 +362,7 @@ export async function processCaktoPurchaseEvent(
     await recordAlert({
       type: 'email_error',
       orderId,
-      message: 'Error al enviar correo con Resend',
+      message: 'Error al enviar correo con Brevo',
       details: {
         error: emailResult.error,
         toEmail: targetEmail,
@@ -379,18 +421,6 @@ export async function processCaktoPurchaseEvent(
     }
   }
 
-  // Pre-generate wallpaper 1 PNG (non-fatal cache)
-  try {
-    const wp1 = await generateBonusWallpaperPng({
-      index: 1,
-      name: buyerName,
-      certificateNumber,
-    });
-    fs.writeFileSync(path.resolve(deliveryDir, 'wallpaper-1.png'), wp1);
-  } catch (err) {
-    console.warn('[webhookHandler] Could not pre-generate wallpaper 1:', err);
-  }
-
   const delivery: DeliveryRecord = {
     orderId,
     sessionId: session?.id ?? null,
@@ -407,7 +437,7 @@ export async function processCaktoPurchaseEvent(
     raffleNumbers,
     emailSubject: emailResult.subject,
     emailStatus: emailResult.status,
-    resendId: emailResult.resendId,
+    brevoMessageId: emailResult.brevoMessageId,
     emailError: emailResult.error,
     whatsappStatus,
     whatsappError,

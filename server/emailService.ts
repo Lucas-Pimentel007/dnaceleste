@@ -9,6 +9,11 @@ import {
   type PurchasedItems,
 } from '../shared/constants.ts';
 
+export interface WallpaperAttachment {
+  index: number;
+  buffer: Buffer;
+}
+
 export interface EmailDeliveryInput {
   orderId: string;
   toEmail: string;
@@ -21,6 +26,7 @@ export interface EmailDeliveryInput {
   raffleNumbers: string[];
   certificatePdf: Buffer;
   credencialPdf?: Buffer;
+  wallpapers?: WallpaperAttachment[];
   certificatePdfUrl: string;
   credencialPdfUrl?: string;
   wallpaperUrls: string[];
@@ -30,9 +36,26 @@ export interface EmailDeliveryInput {
 export interface EmailDeliveryResult {
   subject: string;
   status: 'sent' | 'queued_preview' | 'error';
-  resendId?: string;
+  brevoMessageId?: string;
   error?: string;
   htmlPath: string;
+}
+
+function parseSender(rawFrom: string, rawFromName?: string): { email: string; name: string } {
+  const trimmed = rawFrom.trim();
+  const angleMatch = trimmed.match(/^(.*?)<([^>]+)>$/);
+  if (angleMatch) {
+    const parsedName = angleMatch[1].replace(/^["']|["']$/g, '').trim();
+    const parsedEmail = angleMatch[2].trim();
+    return {
+      email: parsedEmail,
+      name: rawFromName?.trim() || parsedName || 'DNA Celeste',
+    };
+  }
+  return {
+    email: trimmed,
+    name: rawFromName?.trim() || 'DNA Celeste',
+  };
 }
 
 export function buildDeliveryEmailHtml(input: EmailDeliveryInput): string {
@@ -55,13 +78,14 @@ export function buildDeliveryEmailHtml(input: EmailDeliveryInput): string {
         <p style="margin:0;color:#f0c75e;font-family:monospace;font-size:16px;font-weight:700;">${escapeHtml(input.raffleNumbers[0] ?? 'SB-2026-0001')}</p>
       </div>`;
 
-  const credencialBlock = input.items.credencial && input.credencialPdfUrl
-    ? `<div style="background:#0b2247;border:1px solid #d4a43a;border-radius:10px;padding:16px;margin:16px 0;">
+  const credencialBlock =
+    input.items.credencial && input.credencialPdfUrl
+      ? `<div style="background:#0b2247;border:1px solid #d4a43a;border-radius:10px;padding:16px;margin:16px 0;">
         <p style="margin:0 0 6px;color:#f0c75e;font-weight:700;font-size:15px;">Credencial Cementera incluida</p>
         <p style="margin:0 0 10px;color:#cbd5e1;font-size:14px;">Aficionado desde: <strong>${safeDesde}</strong> · Adjunta en PDF de alta calidad junto con tu certificado.</p>
         <a href="${escapeHtml(input.credencialPdfUrl)}" style="display:inline-block;background:#d4a43a;color:#061126;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:700;font-size:14px;">Descargar Credencial PDF</a>
       </div>`
-    : '';
+      : '';
 
   const whatsappBlock = input.items.whatsapp
     ? `<p style="background:#08203e;border:1px solid #22c55e;border-radius:8px;padding:12px 16px;color:#dcfce7;font-size:14px;margin:16px 0;">
@@ -97,7 +121,7 @@ export function buildDeliveryEmailHtml(input: EmailDeliveryInput): string {
           <tr>
             <td style="padding:26px 28px;">
               <p style="margin:0 0 14px;color:#e2e8f0;font-size:15px;line-height:1.6;">
-                Aquí tienes tu <strong>Certificado de Cruzazulino de Corazón</strong> listo para imprimir, enmarcar o compartir con orgullo:
+                Aquí tienes tu <strong>Certificado de Cruzazulino de Corazón</strong> adjunto en este correo y listo para imprimir, enmarcar o compartir con orgullo:
               </p>
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0b1e3d;border-radius:10px;border:1px solid #1e3a6d;margin-bottom:18px;">
                 <tr>
@@ -119,7 +143,7 @@ export function buildDeliveryEmailHtml(input: EmailDeliveryInput): string {
 
               <div style="background:#091d3b;border:1px dashed #d4a43a;border-radius:10px;padding:18px;margin:22px 0;">
                 <p style="margin:0 0 6px;color:#f0c75e;font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;">BONO SECRETO REVELADO</p>
-                <p style="margin:0 0 12px;color:#f8fafc;font-size:15px;">¡Gracias por ser parte de esta historia! Desbloqueaste el <strong>Pack exclusivo de 5 wallpapers del bicampeonato para celular (1080×1920)</strong> personalizados con tu nombre:</p>
+                <p style="margin:0 0 12px;color:#f8fafc;font-size:15px;">¡Gracias por ser parte de esta historia! Desbloqueaste el <strong>Pack exclusivo de 5 wallpapers del bicampeonato para celular (1080×1920)</strong> adjuntos en este correo y también disponibles aquí:</p>
                 <div>${wallpapersHtml}</div>
               </div>
 
@@ -155,20 +179,21 @@ export async function sendDeliveryEmail(
 
   const textLines = [
     `¡Felicidades, ${input.buyerName}!`,
-    `Tu certificado DNA Celeste (${input.certificateNumber}) está listo sin marca de agua.`,
+    `Tu certificado DNA Celeste (${input.certificateNumber}) está listo sin marca de agua (adjunto en PDF).`,
     `Descarga tu certificado PDF: ${input.certificatePdfUrl}`,
     input.credencialPdfUrl ? `Descarga tu Credencial Cementera PDF: ${input.credencialPdfUrl}` : '',
     input.items.chance10x
       ? `Chance Turbinada 10X activada. Tus números del Sorteo Bicampeón (${SORTEO_PRIZE_TEXT}): ${input.raffleNumbers.join(', ')}`
       : `Participas en el Sorteo Bicampeón (${SORTEO_PRIZE_TEXT}) con el número: ${input.raffleNumbers[0]}`,
-    `Bono secreto revelado: 5 wallpapers 1080×1920 para celular:`,
+    `Bono secreto revelado: 5 wallpapers 1080×1920 para celular (adjuntos y en estos enlaces):`,
     ...input.wallpaperUrls.map((u, i) => `  Wallpaper 0${i + 1}: ${u}`),
     '',
     DISCLAIMER_TEXT,
   ].filter(Boolean);
 
-  const apiKey = process.env.RESEND_API_KEY?.trim();
-  const fromEmail = process.env.EMAIL_FROM?.trim() || 'DNA Celeste <certificados@tudominio.com>';
+  const apiKey = process.env.BREVO_API_KEY?.trim();
+  const rawFrom = process.env.EMAIL_FROM?.trim() || '';
+  const sender = parseSender(rawFrom, process.env.EMAIL_FROM_NAME);
 
   if (!apiKey) {
     return {
@@ -178,36 +203,63 @@ export async function sendDeliveryEmail(
     };
   }
 
+  if (!sender.email) {
+    return {
+      subject,
+      status: 'error',
+      error: 'EMAIL_FROM no está configurado (requerido por Brevo)',
+      htmlPath,
+    };
+  }
+
   try {
-    const attachments: Array<{ filename: string; content: string }> = [
+    const attachments: Array<{ name: string; content: string }> = [
       {
-        filename: `certificado-dna-celeste-${input.certificateNumber}.pdf`,
+        name: `certificado-dna-celeste-${input.certificateNumber}.pdf`,
         content: input.certificatePdf.toString('base64'),
       },
     ];
 
     if (input.credencialPdf) {
       attachments.push({
-        filename: `credencial-cementera-${input.certificateNumber}.pdf`,
+        name: `credencial-cementera-${input.certificateNumber}.pdf`,
         content: input.credencialPdf.toString('base64'),
       });
     }
 
-    const res = await fetch('https://api.resend.com/emails', {
+    if (input.wallpapers && input.wallpapers.length > 0) {
+      for (const wp of input.wallpapers) {
+        attachments.push({
+          name: `wallpaper-bicampeon-0${wp.index}.png`,
+          content: wp.buffer.toString('base64'),
+        });
+      }
+    }
+
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        'api-key': apiKey,
         'Content-Type': 'application/json',
+        Accept: 'application/json',
       },
       body: JSON.stringify({
-        from: fromEmail,
-        to: [input.toEmail],
+        sender: {
+          name: sender.name,
+          email: sender.email,
+        },
+        to: [
+          {
+            email: input.toEmail,
+            name: input.buyerName,
+          },
+        ],
         subject,
-        html,
-        text: textLines.join('\n'),
-        attachments,
+        htmlContent: html,
+        textContent: textLines.join('\n'),
+        attachment: attachments,
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(6500),
     });
 
     if (!res.ok) {
@@ -215,23 +267,23 @@ export async function sendDeliveryEmail(
       return {
         subject,
         status: 'error',
-        error: `Resend HTTP ${res.status}: ${errBody.slice(0, 300)}`,
+        error: `Brevo HTTP ${res.status}: ${errBody.slice(0, 300)}`,
         htmlPath,
       };
     }
 
-    const data = (await res.json()) as { id?: string };
+    const data = (await res.json()) as { messageId?: string };
     return {
       subject,
       status: 'sent',
-      resendId: data.id,
+      brevoMessageId: data.messageId,
       htmlPath,
     };
   } catch (err) {
     return {
       subject,
       status: 'error',
-      error: err instanceof Error ? err.message : 'Unknown email error',
+      error: err instanceof Error ? err.message : 'Unknown Brevo email error',
       htmlPath,
     };
   }

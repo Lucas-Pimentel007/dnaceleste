@@ -89,7 +89,7 @@ export async function sendWhatsAppDelivery(
         message: `¡Hola ${input.buyerName}! Tu certificado DNA Celeste (Nº ${input.certificateNumber}) está listo en alta calidad.`,
         documents,
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(3000),
     });
 
     const text = await res.text();

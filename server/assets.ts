@@ -35,7 +35,7 @@ export async function fetchAllowlistedAsset(key: AssetKey): Promise<CachedAsset>
       'User-Agent': 'DNACeleste-Server/1.0',
       Accept: 'image/webp,image/png,image/jpeg,*/*;q=0.8',
     },
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(6000),
   });
 
   if (!response.ok) {

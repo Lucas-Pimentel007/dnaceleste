@@ -1,6 +1,6 @@
 # DNA Celeste — Certificado de Cruzazulino de Corazón
 
-Sistema completo full-stack (React + Vite + Express + TypeScript) estructurado como **funil de quiz** (pantalla inicial mínima → 3 preguntas → resultado → elección de modelo → loading → penalti → oferta), checkout externo en USD (Cakto, donde se configuran los order bumps), recepción segura de webhook V2, generación automática de PDFs sin marca de agua, entrega por correo con Resend, cola de entrega por WhatsApp y registro de participantes del sorteo en base de datos.
+Sistema completo full-stack (React + Vite + Express + TypeScript) estructurado como **funil de quiz** (pantalla inicial mínima → 3 preguntas → resultado → elección de modelo → loading → penalti → oferta), checkout externo en USD (Cakto, donde se configuran los order bumps), recepción segura de webhook V2, generación automática de PDFs sin marca de agua, entrega por correo con Brevo, cola de entrega por WhatsApp y registro de participantes del sorteo en base de datos.
 
 > **Aviso legal:** Producto conmemorativo independiente, sin valor oficial.
 
@@ -26,8 +26,9 @@ Este proyecto incluye `api/index.ts` y `vercel.json` para que Vercel ejecute tod
 
 En **Vercel → Settings → Environment Variables**, configura:
 - `CAKTO_WEBHOOK_SECRET` (obligatoria — en producción la ruta rechaza con `401` si falta o la firma es inválida)
-- `RESEND_API_KEY` (obligatoria para enviar correos)
-- `EMAIL_FROM` (obligatoria — remitente verificado en Resend)
+- `BREVO_API_KEY` (obligatoria para enviar correos)
+- `EMAIL_FROM` (obligatoria — remitente verificado en Brevo)
+- `EMAIL_FROM_NAME` (nombre del remitente en Brevo, ej. `DNA Celeste`)
 - `DATABASE_URL` (recomendada para persistencia PostgreSQL en producción)
 - Opcionales: `APP_URL`, `CHECKOUT_URL`, `WHATSAPP_API_URL`, `WHATSAPP_API_TOKEN`, `ADMIN_TOKEN`.
 
@@ -39,8 +40,9 @@ Copia `.env.example` a `.env` y configura:
 | --- | --- |
 | `CHECKOUT_URL` | URL real del checkout en Cakto (`https://pay.cakto.com.br/392vquc_1499806`). |
 | `CAKTO_WEBHOOK_SECRET` | Secreto HMAC-SHA256 configurado en el webhook de Cakto. |
-| `RESEND_API_KEY` | API key de Resend para enviar correos con los PDFs adjuntos. |
-| `EMAIL_FROM` | Remitente verificado en Resend (ej. `DNA Celeste <certificados@tudominio.com>`). |
+| `BREVO_API_KEY` | API key de Brevo para enviar correos con los PDFs y wallpapers adjuntos. |
+| `EMAIL_FROM` | Correo remitente verificado en Brevo. |
+| `EMAIL_FROM_NAME` | Nombre visible del remitente en Brevo (por defecto `DNA Celeste`). |
 | `DATABASE_URL` | Cadena PostgreSQL para guardar sesiones, pedidos procesados, participantes del sorteio y fila de WhatsApp (si no se define en local, usa `data/store.json`). |
 | `WHATSAPP_API_URL` | Endpoint opcional para el bump **Entrega por WhatsApp**. |
 | `WHATSAPP_API_TOKEN` | Token Bearer opcional de la API de WhatsApp. Si falta cualquiera de las dos variables, el correo sale normalmente y el pedido se guarda en la fila de entregas WhatsApp pendientes para envío manual. |
@@ -55,7 +57,7 @@ Copia `.env.example` a `.env` y configura:
    ```
 2. Selecciona el evento **`purchase_approved`**.
 3. Activa la firma HMAC-SHA256 y guarda el secreto en `CAKTO_WEBHOOK_SECRET`.
-4. La ruta valida `X-Cakto-Timestamp` (ventana de 5 minutos) y `X-Cakto-Signature` usando `HMAC-SHA256(timestamp + "." + rawBody)`.
+4. La ruta valida `X-Cakto-Timestamp` (ventana de 5 minutos) y `X-Cakto-Signature` (formato `v1=<hmac-sha256 hex>`) usando `HMAC-SHA256(timestamp + "." + rawBody)` con `timingSafeEqual`; si la firma falla, valida también el campo `secret` del JSON contra `CAKTO_WEBHOOK_SECRET`.
 5. Soporta **Webhook V2 agrupado** (`data` como arreglo con `offer_type`: `main` / `orderbump`) y objeto simple.
 6. **Idempotencia:** el `id` del pedido principal impide entregas duplicadas si Cakto reenvía el evento.
 7. **Búsqueda de sesión:** primero por `callback` (`?callback=<sessionId>`), luego por `customer.email`, y si no existe genera entrega automática con **Modelo 01 Bicampeón 2026** y registra alerta en el log.

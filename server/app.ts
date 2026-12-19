@@ -35,6 +35,7 @@ import {
 import { sendWhatsAppDelivery } from './whatsappService.ts';
 import {
   processCaktoPurchaseEvent,
+  verifyCaktoBodySecret,
   verifyCaktoSignature,
   type CaktoWebhookPayload,
 } from './webhookHandler.ts';
@@ -142,7 +143,7 @@ export function createApp() {
     res.json({
       checkoutUrl: process.env.CHECKOUT_URL?.trim() || DEFAULT_CHECKOUT_URL,
       webhookConfigured: Boolean(process.env.CAKTO_WEBHOOK_SECRET?.trim()),
-      resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
+      brevoConfigured: Boolean(process.env.BREVO_API_KEY?.trim()),
       databaseConfigured: isPostgresActive(),
       whatsappConfigured: Boolean(
         process.env.WHATSAPP_API_URL?.trim() && process.env.WHATSAPP_API_TOKEN?.trim()
@@ -274,13 +275,18 @@ export function createApp() {
         signatureHeader,
         secret
       );
-      if (!verification.valid) {
+      const bodySecretValid =
+        !verification.valid &&
+        verifyCaktoBodySecret((req.body as CaktoWebhookPayload | undefined)?.secret, secret);
+
+      if (!verification.valid && !bodySecretValid) {
         await recordAlert({
           type: 'webhook_signature_rejected',
           message: verification.reason || 'Signature verification failed',
           details: {
             hasTimestamp: Boolean(timestampHeader),
             hasSignature: Boolean(signatureHeader),
+            hasBodySecret: typeof (req.body as { secret?: unknown } | undefined)?.secret === 'string',
           },
         });
         res.status(401).json({ error: 'Invalid webhook signature', reason: verification.reason });

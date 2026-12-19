@@ -42,7 +42,7 @@ export interface DeliveryRecord {
   raffleNumbers: string[];
   emailSubject: string;
   emailStatus: 'sent' | 'queued_preview' | 'error';
-  resendId?: string;
+  brevoMessageId?: string;
   emailError?: string;
   whatsappStatus: 'not_purchased' | 'sent' | 'pending_manual' | 'failed';
   whatsappError?: string;
