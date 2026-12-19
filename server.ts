@@ -151,7 +151,7 @@ const patchSessionSchema = z.object({
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Create session immediately after name + email submission
+// Create session immediately after name submission (never crashes on DB hiccup)
 app.post('/api/sessions', async (req, res) => {
   const parsed = createSessionSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -171,7 +171,7 @@ app.post('/api/sessions', async (req, res) => {
 
   const profile = PROFILE_BY_P1[parsed.data.quizAnswers.p1];
   const now = new Date().toISOString();
-  const session = await createSession({
+  const payload = {
     id: crypto.randomUUID(),
     name: parsed.data.name,
     email: parsed.data.email ? parsed.data.email.toLowerCase() : undefined,
@@ -183,9 +183,15 @@ app.post('/api/sessions', async (req, res) => {
     trackingParams: sanitizedTracking,
     createdAt: now,
     updatedAt: now,
-  });
+  };
 
-  res.status(201).json(session);
+  try {
+    const session = await createSession(payload);
+    res.status(201).json(session);
+  } catch (err) {
+    console.error('[api/sessions] Error persisting session:', err);
+    res.status(201).json(payload);
+  }
 });
 
 app.get('/api/sessions/:id', async (req, res) => {
@@ -194,12 +200,17 @@ app.get('/api/sessions/:id', async (req, res) => {
     res.status(400).json({ error: 'ID de sesión inválido' });
     return;
   }
-  const session = await getSessionById(id);
-  if (!session) {
-    res.status(404).json({ error: 'Sesión no encontrada' });
-    return;
+  try {
+    const session = await getSessionById(id);
+    if (!session) {
+      res.status(404).json({ error: 'Sesión no encontrada' });
+      return;
+    }
+    res.json(session);
+  } catch (err) {
+    console.error('[api/sessions] Error loading session:', err);
+    res.status(500).json({ error: 'Error al consultar sesión' });
   }
-  res.json(session);
 });
 
 app.patch('/api/sessions/:id', async (req, res) => {
@@ -213,16 +224,21 @@ app.patch('/api/sessions/:id', async (req, res) => {
     res.status(400).json({ error: 'Datos de actualización inválidos' });
     return;
   }
-  const updated = await updateSession(id, {
-    modelId: parsed.data.modelId as ModelId | undefined,
-    whatsappPhone: parsed.data.whatsappPhone,
-    selectedBumps: parsed.data.selectedBumps,
-  });
-  if (!updated) {
-    res.status(404).json({ error: 'Sesión no encontrada' });
-    return;
+  try {
+    const updated = await updateSession(id, {
+      modelId: parsed.data.modelId as ModelId | undefined,
+      whatsappPhone: parsed.data.whatsappPhone,
+      selectedBumps: parsed.data.selectedBumps,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Sesión no encontrada' });
+      return;
+    }
+    res.json(updated);
+  } catch (err) {
+    console.error('[api/sessions] Error updating session:', err);
+    res.status(500).json({ error: 'Error al actualizar sesión' });
   }
-  res.json(updated);
 });
 
 // Cakto Webhook endpoint (HMAC-SHA256 verified, 5-minute window, idempotent)

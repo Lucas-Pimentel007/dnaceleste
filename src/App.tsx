@@ -69,6 +69,27 @@ const FAQ_ITEMS = [
   },
 ];
 
+const LOCAL_SESSION_KEY = 'dna_celeste_session';
+
+function generateClientUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function saveLocalSession(data: Record<string, unknown>): void {
+  try {
+    localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(data));
+  } catch (err) {
+    console.warn('[DNA Celeste] Could not write localStorage:', err);
+  }
+}
+
 function captureInitialTrackingParams(): Record<string, string> {
   const params = new URLSearchParams(window.location.search);
   const captured: Record<string, string> = {};
@@ -248,37 +269,98 @@ export default function App() {
     setFormError(null);
     setSavingSession(true);
 
+    const fallbackId = generateClientUuid();
+    const fallbackModelId = recommendedModelId;
+    const fallbackCertNumber = certificateNumber || generateCertificateNumber();
+    const nowIso = new Date().toISOString();
+
+    const localSessionRecord = {
+      id: fallbackId,
+      name: cleanName,
+      quizAnswers: activeAnswers,
+      profileTitle: profile.title,
+      aficionadoDesde: profile.aficionadoDesde,
+      certificateNumber: fallbackCertNumber,
+      modelId: fallbackModelId,
+      trackingParams: trackingRef.current,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      storage: 'local_fallback',
+    };
+
     try {
-      const res = await fetch('/api/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: cleanName,
-          quizAnswers: activeAnswers,
-          trackingParams: trackingRef.current,
-        }),
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'No pudimos guardar tus datos. Intenta de nuevo.');
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 6000);
+      let res: Response;
+      try {
+        res = await fetch('/api/sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: cleanName,
+            quizAnswers: activeAnswers,
+            trackingParams: trackingRef.current,
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        window.clearTimeout(timeoutId);
       }
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(`Unexpected content-type: ${contentType}`);
+      }
+
       const session = await res.json();
+      if (!session?.id) {
+        throw new Error('Missing session id in API response');
+      }
+
       setSessionId(session.id);
-      setCertificateNumber(session.certificateNumber);
-      setSelectedModelId(session.modelId || recommendedModelId);
-      setStep('models');
-      scrollToTop();
+      setCertificateNumber(session.certificateNumber || fallbackCertNumber);
+      setSelectedModelId(session.modelId || fallbackModelId);
+      saveLocalSession({ ...session, storage: 'server' });
     } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : 'Ocurrió un error al preparar tu certificado.'
+      // Never block the funnel on database/API failure: persist in localStorage and advance!
+      console.error(
+        '[DNA Celeste] Session API failed, advancing with browser UUID & localStorage:',
+        err
       );
+      setSessionId(fallbackId);
+      setCertificateNumber(fallbackCertNumber);
+      setSelectedModelId(fallbackModelId);
+      saveLocalSession(localSessionRecord);
     } finally {
       setSavingSession(false);
+      setStep('models');
+      scrollToTop();
     }
   };
 
   const handleConfirmModel = async () => {
     setSavingModel(true);
+    try {
+      const existingRaw = localStorage.getItem(LOCAL_SESSION_KEY);
+      const existing = existingRaw ? JSON.parse(existingRaw) : {};
+      saveLocalSession({
+        ...existing,
+        id: sessionId || existing.id || generateClientUuid(),
+        name: name.trim() || existing.name,
+        quizAnswers: activeAnswers,
+        modelId: selectedModelId,
+        certificateNumber,
+        trackingParams: trackingRef.current,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch {
+      // ignore localStorage read failure
+    }
+
     if (sessionId) {
       try {
         await fetch(`/api/sessions/${sessionId}`, {
@@ -286,8 +368,8 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ modelId: selectedModelId }),
         });
-      } catch {
-        // continue gracefully even if update hiccups
+      } catch (err) {
+        console.warn('[DNA Celeste] Could not sync modelId to server:', err);
       }
     }
     setSavingModel(false);

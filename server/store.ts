@@ -105,12 +105,24 @@ export const DELIVERIES_DIR = path.resolve(DATA_DIR, 'deliveries');
 
 let pgPool: Pool | null = null;
 let pgInitialized = false;
+let pgRetryAfter = 0;
 
 function getPgPool(): Pool | null {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (!databaseUrl) return null;
   if (!pgPool) {
-    pgPool = new Pool({ connectionString: databaseUrl, max: 5 });
+    const isRemote =
+      !/localhost|127\.0\.0\.1/i.test(databaseUrl) || /sslmode=require/i.test(databaseUrl);
+    pgPool = new Pool({
+      connectionString: databaseUrl,
+      max: 5,
+      connectionTimeoutMillis: 4000,
+      idleTimeoutMillis: 15000,
+      ...(isRemote ? { ssl: { rejectUnauthorized: false } } : {}),
+    });
+    pgPool.on('error', (err) => {
+      console.error('[store] PostgreSQL idle pool error:', err.message);
+    });
   }
   return pgPool;
 }
@@ -123,8 +135,10 @@ async function ensurePgTables(): Promise<Pool | null> {
   const pool = getPgPool();
   if (!pool) return null;
   if (pgInitialized) return pool;
+  if (Date.now() < pgRetryAfter) return null;
 
-  await pool.query(`
+  try {
+    await pool.query(`
     CREATE TABLE IF NOT EXISTS dna_sessions (
       id TEXT PRIMARY KEY,
       email_lower TEXT NOT NULL,
@@ -176,15 +190,30 @@ async function ensurePgTables(): Promise<Pool | null> {
   `);
 
   pgInitialized = true;
+  pgRetryAfter = 0;
   return pool;
+  } catch (err) {
+    pgRetryAfter = Date.now() + 15_000;
+    console.error(
+      '[store] Failed to initialize PostgreSQL tables, falling back to local/memory store:',
+      err
+    );
+    return null;
+  }
 }
 
-function ensureDirs(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(DELIVERIES_DIR)) {
-    fs.mkdirSync(DELIVERIES_DIR, { recursive: true });
+function ensureDirs(): boolean {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (!fs.existsSync(DELIVERIES_DIR)) {
+      fs.mkdirSync(DELIVERIES_DIR, { recursive: true });
+    }
+    return true;
+  } catch (err) {
+    console.warn('[store] Data directory unavailable (read-only fs?), using memory store:', err);
+    return false;
   }
 }
 
@@ -192,22 +221,24 @@ let memoryStore: StoreShape | null = null;
 
 function loadLocalStore(): StoreShape {
   if (memoryStore) return memoryStore;
-  ensureDirs();
-  try {
-    if (fs.existsSync(STORE_PATH)) {
-      const raw = fs.readFileSync(STORE_PATH, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<StoreShape>;
-      memoryStore = {
-        sessions: parsed.sessions ?? {},
-        deliveries: parsed.deliveries ?? {},
-        raffleParticipants: parsed.raffleParticipants ?? {},
-        whatsappQueue: parsed.whatsappQueue ?? {},
-        alerts: Array.isArray(parsed.alerts) ? parsed.alerts : [],
-      };
-      return memoryStore;
+  const dirOk = ensureDirs();
+  if (dirOk) {
+    try {
+      if (fs.existsSync(STORE_PATH)) {
+        const raw = fs.readFileSync(STORE_PATH, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<StoreShape>;
+        memoryStore = {
+          sessions: parsed.sessions ?? {},
+          deliveries: parsed.deliveries ?? {},
+          raffleParticipants: parsed.raffleParticipants ?? {},
+          whatsappQueue: parsed.whatsappQueue ?? {},
+          alerts: Array.isArray(parsed.alerts) ? parsed.alerts : [],
+        };
+        return memoryStore;
+      }
+    } catch (err) {
+      console.error('[store] Failed to read store.json, starting fresh in memory:', err);
     }
-  } catch (err) {
-    console.error('Failed to read store.json, starting fresh:', err);
   }
   memoryStore = {
     sessions: {},
@@ -220,22 +251,30 @@ function loadLocalStore(): StoreShape {
 }
 
 function persistLocalStore(store: StoreShape): void {
-  ensureDirs();
-  const tmpPath = path.resolve(DATA_DIR, `store.${Date.now()}.tmp.json`);
-  fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), 'utf8');
-  fs.renameSync(tmpPath, STORE_PATH);
+  if (!ensureDirs()) return;
+  try {
+    const tmpPath = path.resolve(DATA_DIR, `store.${Date.now()}.tmp.json`);
+    fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), 'utf8');
+    fs.renameSync(tmpPath, STORE_PATH);
+  } catch (err) {
+    console.warn('[store] Failed to persist store.json (keeping data in memory):', err);
+  }
 }
 
 export async function createSession(record: SessionRecord): Promise<SessionRecord> {
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    await pool.query(
-      `INSERT INTO dna_sessions (id, email_lower, payload, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4)
-       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at`,
-      [record.id, (record.email || '').trim().toLowerCase(), JSON.stringify(record), record.updatedAt]
-    );
-    return record;
+    try {
+      await pool.query(
+        `INSERT INTO dna_sessions (id, email_lower, payload, updated_at)
+         VALUES ($1, $2, $3::jsonb, $4)
+         ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = EXCLUDED.updated_at`,
+        [record.id, (record.email || '').trim().toLowerCase(), JSON.stringify(record), record.updatedAt]
+      );
+      return record;
+    } catch (err) {
+      console.error('[store] PostgreSQL createSession error, using fallback:', err);
+    }
   }
 
   const store = loadLocalStore();
@@ -245,10 +284,15 @@ export async function createSession(record: SessionRecord): Promise<SessionRecor
 }
 
 export async function getSessionById(id: string): Promise<SessionRecord | undefined> {
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    const res = await pool.query(`SELECT payload FROM dna_sessions WHERE id = $1 LIMIT 1`, [id]);
-    return res.rows[0]?.payload as SessionRecord | undefined;
+    try {
+      const res = await pool.query(`SELECT payload FROM dna_sessions WHERE id = $1 LIMIT 1`, [id]);
+      const found = res.rows[0]?.payload as SessionRecord | undefined;
+      if (found) return found;
+    } catch (err) {
+      console.error('[store] PostgreSQL getSessionById error, using fallback:', err);
+    }
   }
   return loadLocalStore().sessions[id];
 }
@@ -257,13 +301,18 @@ export async function findLatestSessionByEmail(email: string): Promise<SessionRe
   const normalized = email.trim().toLowerCase();
   if (!normalized) return undefined;
 
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    const res = await pool.query(
-      `SELECT payload FROM dna_sessions WHERE email_lower = $1 ORDER BY updated_at DESC LIMIT 1`,
-      [normalized]
-    );
-    return res.rows[0]?.payload as SessionRecord | undefined;
+    try {
+      const res = await pool.query(
+        `SELECT payload FROM dna_sessions WHERE email_lower = $1 ORDER BY updated_at DESC LIMIT 1`,
+        [normalized]
+      );
+      const found = res.rows[0]?.payload as SessionRecord | undefined;
+      if (found) return found;
+    } catch (err) {
+      console.error('[store] PostgreSQL findLatestSessionByEmail error, using fallback:', err);
+    }
   }
 
   const matches = Object.values(loadLocalStore().sessions).filter(
@@ -288,13 +337,17 @@ export async function updateSession(
     updatedAt: new Date().toISOString(),
   };
 
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    await pool.query(
-      `UPDATE dna_sessions SET payload = $2::jsonb, updated_at = $3 WHERE id = $1`,
-      [id, JSON.stringify(updated), updated.updatedAt]
-    );
-    return updated;
+    try {
+      await pool.query(
+        `UPDATE dna_sessions SET payload = $2::jsonb, updated_at = $3 WHERE id = $1`,
+        [id, JSON.stringify(updated), updated.updatedAt]
+      );
+      return updated;
+    } catch (err) {
+      console.error('[store] PostgreSQL updateSession error, using fallback:', err);
+    }
   }
 
   const store = loadLocalStore();
@@ -304,27 +357,36 @@ export async function updateSession(
 }
 
 export async function getDeliveryByOrderId(orderId: string): Promise<DeliveryRecord | undefined> {
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    const res = await pool.query(
-      `SELECT payload FROM dna_deliveries WHERE order_id = $1 LIMIT 1`,
-      [orderId]
-    );
-    return res.rows[0]?.payload as DeliveryRecord | undefined;
+    try {
+      const res = await pool.query(
+        `SELECT payload FROM dna_deliveries WHERE order_id = $1 LIMIT 1`,
+        [orderId]
+      );
+      const found = res.rows[0]?.payload as DeliveryRecord | undefined;
+      if (found) return found;
+    } catch (err) {
+      console.error('[store] PostgreSQL getDeliveryByOrderId error, using fallback:', err);
+    }
   }
   return loadLocalStore().deliveries[orderId];
 }
 
 export async function saveDelivery(delivery: DeliveryRecord): Promise<DeliveryRecord> {
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    await pool.query(
-      `INSERT INTO dna_deliveries (order_id, payload, created_at)
-       VALUES ($1, $2::jsonb, $3)
-       ON CONFLICT (order_id) DO NOTHING`,
-      [delivery.orderId, JSON.stringify(delivery), delivery.createdAt]
-    );
-    return delivery;
+    try {
+      await pool.query(
+        `INSERT INTO dna_deliveries (order_id, payload, created_at)
+         VALUES ($1, $2::jsonb, $3)
+         ON CONFLICT (order_id) DO NOTHING`,
+        [delivery.orderId, JSON.stringify(delivery), delivery.createdAt]
+      );
+      return delivery;
+    } catch (err) {
+      console.error('[store] PostgreSQL saveDelivery error, using fallback:', err);
+    }
   }
 
   const store = loadLocalStore();
@@ -336,26 +398,30 @@ export async function saveDelivery(delivery: DeliveryRecord): Promise<DeliveryRe
 export async function saveRaffleParticipant(
   participant: RaffleParticipantRecord
 ): Promise<RaffleParticipantRecord> {
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    await pool.query(
-      `INSERT INTO dna_raffle_participants
-       (order_id, name, email, phone, certificate_number, ticket_count, raffle_numbers, chance_10x, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
-       ON CONFLICT (order_id) DO NOTHING`,
-      [
-        participant.orderId,
-        participant.name,
-        participant.email,
-        participant.phone ?? null,
-        participant.certificateNumber,
-        participant.ticketCount,
-        JSON.stringify(participant.raffleNumbers),
-        participant.chance10x,
-        participant.createdAt,
-      ]
-    );
-    return participant;
+    try {
+      await pool.query(
+        `INSERT INTO dna_raffle_participants
+         (order_id, name, email, phone, certificate_number, ticket_count, raffle_numbers, chance_10x, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
+         ON CONFLICT (order_id) DO NOTHING`,
+        [
+          participant.orderId,
+          participant.name,
+          participant.email,
+          participant.phone ?? null,
+          participant.certificateNumber,
+          participant.ticketCount,
+          JSON.stringify(participant.raffleNumbers),
+          participant.chance10x,
+          participant.createdAt,
+        ]
+      );
+      return participant;
+    } catch (err) {
+      console.error('[store] PostgreSQL saveRaffleParticipant error, using fallback:', err);
+    }
   }
 
   const store = loadLocalStore();
@@ -367,31 +433,35 @@ export async function saveRaffleParticipant(
 export async function saveWhatsAppQueueItem(
   item: WhatsAppQueueRecord
 ): Promise<WhatsAppQueueRecord> {
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    await pool.query(
-      `INSERT INTO dna_whatsapp_queue
-       (order_id, phone, buyer_name, buyer_email, certificate_number, certificate_pdf_url, credencial_pdf_url, status, error, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-       ON CONFLICT (order_id) DO UPDATE SET
-         status = EXCLUDED.status,
-         error = EXCLUDED.error,
-         updated_at = EXCLUDED.updated_at`,
-      [
-        item.orderId,
-        item.phone,
-        item.buyerName,
-        item.buyerEmail,
-        item.certificateNumber,
-        item.certificatePdfUrl,
-        item.credencialPdfUrl ?? null,
-        item.status,
-        item.error ?? null,
-        item.createdAt,
-        item.updatedAt,
-      ]
-    );
-    return item;
+    try {
+      await pool.query(
+        `INSERT INTO dna_whatsapp_queue
+         (order_id, phone, buyer_name, buyer_email, certificate_number, certificate_pdf_url, credencial_pdf_url, status, error, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         ON CONFLICT (order_id) DO UPDATE SET
+           status = EXCLUDED.status,
+           error = EXCLUDED.error,
+           updated_at = EXCLUDED.updated_at`,
+        [
+          item.orderId,
+          item.phone,
+          item.buyerName,
+          item.buyerEmail,
+          item.certificateNumber,
+          item.certificatePdfUrl,
+          item.credencialPdfUrl ?? null,
+          item.status,
+          item.error ?? null,
+          item.createdAt,
+          item.updatedAt,
+        ]
+      );
+      return item;
+    } catch (err) {
+      console.error('[store] PostgreSQL saveWhatsAppQueueItem error, using fallback:', err);
+    }
   }
 
   const store = loadLocalStore();
@@ -409,21 +479,25 @@ export async function recordAlert(
     createdAt: new Date().toISOString(),
   };
 
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    await pool.query(
-      `INSERT INTO dna_alert_logs (id, type, order_id, message, details, created_at)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
-      [
-        full.id,
-        full.type,
-        full.orderId ?? null,
-        full.message,
-        JSON.stringify(full.details),
-        full.createdAt,
-      ]
-    );
-    return full;
+    try {
+      await pool.query(
+        `INSERT INTO dna_alert_logs (id, type, order_id, message, details, created_at)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
+        [
+          full.id,
+          full.type,
+          full.orderId ?? null,
+          full.message,
+          JSON.stringify(full.details),
+          full.createdAt,
+        ]
+      );
+      return full;
+    } catch (err) {
+      console.error('[store] PostgreSQL recordAlert error, using fallback:', err);
+    }
   }
 
   const store = loadLocalStore();
@@ -438,28 +512,34 @@ export async function recordAlert(
 export async function listWhatsAppQueue(
   statusFilter?: 'pending' | 'pending_manual' | 'sent' | 'failed'
 ): Promise<WhatsAppQueueRecord[]> {
-  const pool = await ensurePgTables().catch(() => null);
-  let records: WhatsAppQueueRecord[];
+  const pool = await ensurePgTables();
+  let records: WhatsAppQueueRecord[] | null = null;
 
   if (pool) {
-    const res = await pool.query(
-      `SELECT order_id, phone, buyer_name, buyer_email, certificate_number, certificate_pdf_url, credencial_pdf_url, status, error, created_at, updated_at
-       FROM dna_whatsapp_queue ORDER BY created_at DESC LIMIT 200`
-    );
-    records = res.rows.map((r) => ({
-      orderId: r.order_id,
-      phone: r.phone,
-      buyerName: r.buyer_name,
-      buyerEmail: r.buyer_email,
-      certificateNumber: r.certificate_number,
-      certificatePdfUrl: r.certificate_pdf_url,
-      credencialPdfUrl: r.credencial_pdf_url ?? undefined,
-      status: r.status,
-      error: r.error ?? undefined,
-      createdAt: new Date(r.created_at).toISOString(),
-      updatedAt: new Date(r.updated_at).toISOString(),
-    }));
-  } else {
+    try {
+      const res = await pool.query(
+        `SELECT order_id, phone, buyer_name, buyer_email, certificate_number, certificate_pdf_url, credencial_pdf_url, status, error, created_at, updated_at
+         FROM dna_whatsapp_queue ORDER BY created_at DESC LIMIT 200`
+      );
+      records = res.rows.map((r) => ({
+        orderId: r.order_id,
+        phone: r.phone,
+        buyerName: r.buyer_name,
+        buyerEmail: r.buyer_email,
+        certificateNumber: r.certificate_number,
+        certificatePdfUrl: r.certificate_pdf_url,
+        credencialPdfUrl: r.credencial_pdf_url ?? undefined,
+        status: r.status,
+        error: r.error ?? undefined,
+        createdAt: new Date(r.created_at).toISOString(),
+        updatedAt: new Date(r.updated_at).toISOString(),
+      }));
+    } catch (err) {
+      console.error('[store] PostgreSQL listWhatsAppQueue error, using fallback:', err);
+    }
+  }
+
+  if (!records) {
     records = Object.values(loadLocalStore().whatsappQueue).sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt)
     );
@@ -478,38 +558,47 @@ export async function updateWhatsAppQueueStatus(
   error?: string
 ): Promise<WhatsAppQueueRecord | undefined> {
   const nowIso = new Date().toISOString();
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
 
   if (pool) {
-    const res = await pool.query(
-      `UPDATE dna_whatsapp_queue
-       SET status = $2, error = $3, updated_at = $4
-       WHERE order_id = $1
-       RETURNING order_id, phone, buyer_name, buyer_email, certificate_number, certificate_pdf_url, credencial_pdf_url, status, error, created_at, updated_at`,
-      [orderId, status, error ?? null, nowIso]
-    );
-    const r = res.rows[0];
-    if (!r) return undefined;
-    const delivery = await getDeliveryByOrderId(orderId);
-    if (delivery) {
-      await pool.query(`UPDATE dna_deliveries SET payload = $2::jsonb WHERE order_id = $1`, [
-        orderId,
-        JSON.stringify({ ...delivery, whatsappStatus: status, whatsappError: error }),
-      ]);
+    try {
+      const res = await pool.query(
+        `UPDATE dna_whatsapp_queue
+         SET status = $2, error = $3, updated_at = $4
+         WHERE order_id = $1
+         RETURNING order_id, phone, buyer_name, buyer_email, certificate_number, certificate_pdf_url, credencial_pdf_url, status, error, created_at, updated_at`,
+        [orderId, status, error ?? null, nowIso]
+      );
+      const r = res.rows[0];
+      if (!r) {
+        // Fallback to local store if it wasn't saved in Postgres
+        const localExisting = loadLocalStore().whatsappQueue[orderId];
+        if (!localExisting) return undefined;
+      } else {
+        const delivery = await getDeliveryByOrderId(orderId);
+        if (delivery) {
+          await pool.query(`UPDATE dna_deliveries SET payload = $2::jsonb WHERE order_id = $1`, [
+            orderId,
+            JSON.stringify({ ...delivery, whatsappStatus: status, whatsappError: error }),
+          ]);
+        }
+        return {
+          orderId: r.order_id,
+          phone: r.phone,
+          buyerName: r.buyer_name,
+          buyerEmail: r.buyer_email,
+          certificateNumber: r.certificate_number,
+          certificatePdfUrl: r.certificate_pdf_url,
+          credencialPdfUrl: r.credencial_pdf_url ?? undefined,
+          status: r.status,
+          error: r.error ?? undefined,
+          createdAt: new Date(r.created_at).toISOString(),
+          updatedAt: new Date(r.updated_at).toISOString(),
+        };
+      }
+    } catch (err) {
+      console.error('[store] PostgreSQL updateWhatsAppQueueStatus error, using fallback:', err);
     }
-    return {
-      orderId: r.order_id,
-      phone: r.phone,
-      buyerName: r.buyer_name,
-      buyerEmail: r.buyer_email,
-      certificateNumber: r.certificate_number,
-      certificatePdfUrl: r.certificate_pdf_url,
-      credencialPdfUrl: r.credencial_pdf_url ?? undefined,
-      status: r.status,
-      error: r.error ?? undefined,
-      createdAt: new Date(r.created_at).toISOString(),
-      updatedAt: new Date(r.updated_at).toISOString(),
-    };
   }
 
   const store = loadLocalStore();
@@ -534,23 +623,27 @@ export async function updateWhatsAppQueueStatus(
 }
 
 export async function listRaffleParticipants(): Promise<RaffleParticipantRecord[]> {
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    const res = await pool.query(
-      `SELECT order_id, name, email, phone, certificate_number, ticket_count, raffle_numbers, chance_10x, created_at
-       FROM dna_raffle_participants ORDER BY created_at DESC LIMIT 200`
-    );
-    return res.rows.map((r) => ({
-      orderId: r.order_id,
-      name: r.name,
-      email: r.email,
-      phone: r.phone ?? undefined,
-      certificateNumber: r.certificate_number,
-      ticketCount: r.ticket_count,
-      raffleNumbers: r.raffle_numbers,
-      chance10x: r.chance_10x,
-      createdAt: new Date(r.created_at).toISOString(),
-    }));
+    try {
+      const res = await pool.query(
+        `SELECT order_id, name, email, phone, certificate_number, ticket_count, raffle_numbers, chance_10x, created_at
+         FROM dna_raffle_participants ORDER BY created_at DESC LIMIT 200`
+      );
+      return res.rows.map((r) => ({
+        orderId: r.order_id,
+        name: r.name,
+        email: r.email,
+        phone: r.phone ?? undefined,
+        certificateNumber: r.certificate_number,
+        ticketCount: r.ticket_count,
+        raffleNumbers: r.raffle_numbers,
+        chance10x: r.chance_10x,
+        createdAt: new Date(r.created_at).toISOString(),
+      }));
+    } catch (err) {
+      console.error('[store] PostgreSQL listRaffleParticipants error, using fallback:', err);
+    }
   }
   return Object.values(loadLocalStore().raffleParticipants).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt)
@@ -558,44 +651,48 @@ export async function listRaffleParticipants(): Promise<RaffleParticipantRecord[
 }
 
 export async function getOverview() {
-  const pool = await ensurePgTables().catch(() => null);
+  const pool = await ensurePgTables();
   if (pool) {
-    const [sessionsRes, deliveriesRes, raffleRes, waRes, alertsRes] = await Promise.all([
-      pool.query(`SELECT payload FROM dna_sessions ORDER BY updated_at DESC LIMIT 50`),
-      pool.query(`SELECT payload FROM dna_deliveries ORDER BY created_at DESC LIMIT 50`),
-      listRaffleParticipants(),
-      listWhatsAppQueue(),
-      pool.query(
-        `SELECT id, type, order_id, message, details, created_at FROM dna_alert_logs ORDER BY created_at DESC LIMIT 50`
-      ),
-    ]);
-    const sessionsCountRes = await pool.query(`SELECT COUNT(*)::int AS c FROM dna_sessions`);
-    const deliveriesCountRes = await pool.query(`SELECT COUNT(*)::int AS c FROM dna_deliveries`);
-    const raffleTicketsRes = await pool.query(
-      `SELECT COALESCE(SUM(ticket_count), 0)::int AS t FROM dna_raffle_participants`
-    );
+    try {
+      const [sessionsRes, deliveriesRes, raffleRes, waRes, alertsRes] = await Promise.all([
+        pool.query(`SELECT payload FROM dna_sessions ORDER BY updated_at DESC LIMIT 50`),
+        pool.query(`SELECT payload FROM dna_deliveries ORDER BY created_at DESC LIMIT 50`),
+        listRaffleParticipants(),
+        listWhatsAppQueue(),
+        pool.query(
+          `SELECT id, type, order_id, message, details, created_at FROM dna_alert_logs ORDER BY created_at DESC LIMIT 50`
+        ),
+      ]);
+      const sessionsCountRes = await pool.query(`SELECT COUNT(*)::int AS c FROM dna_sessions`);
+      const deliveriesCountRes = await pool.query(`SELECT COUNT(*)::int AS c FROM dna_deliveries`);
+      const raffleTicketsRes = await pool.query(
+        `SELECT COALESCE(SUM(ticket_count), 0)::int AS t FROM dna_raffle_participants`
+      );
 
-    return {
-      storageEngine: 'postgresql',
-      sessionsCount: sessionsCountRes.rows[0]?.c ?? 0,
-      deliveriesCount: deliveriesCountRes.rows[0]?.c ?? 0,
-      raffleParticipantsCount: raffleRes.length,
-      totalRaffleTickets: raffleTicketsRes.rows[0]?.t ?? 0,
-      whatsappPendingCount: waRes.filter((w) => w.status !== 'sent').length,
-      alertsCount: alertsRes.rowCount ?? 0,
-      sessions: sessionsRes.rows.map((r) => r.payload as SessionRecord),
-      deliveries: deliveriesRes.rows.map((r) => r.payload as DeliveryRecord),
-      raffleParticipants: raffleRes.slice(0, 50),
-      whatsappQueue: waRes.slice(0, 50),
-      alerts: alertsRes.rows.map((r) => ({
-        id: r.id,
-        type: r.type,
-        orderId: r.order_id ?? undefined,
-        message: r.message,
-        details: r.details,
-        createdAt: new Date(r.created_at).toISOString(),
-      })),
-    };
+      return {
+        storageEngine: 'postgresql',
+        sessionsCount: sessionsCountRes.rows[0]?.c ?? 0,
+        deliveriesCount: deliveriesCountRes.rows[0]?.c ?? 0,
+        raffleParticipantsCount: raffleRes.length,
+        totalRaffleTickets: raffleTicketsRes.rows[0]?.t ?? 0,
+        whatsappPendingCount: waRes.filter((w) => w.status !== 'sent').length,
+        alertsCount: alertsRes.rowCount ?? 0,
+        sessions: sessionsRes.rows.map((r) => r.payload as SessionRecord),
+        deliveries: deliveriesRes.rows.map((r) => r.payload as DeliveryRecord),
+        raffleParticipants: raffleRes.slice(0, 50),
+        whatsappQueue: waRes.slice(0, 50),
+        alerts: alertsRes.rows.map((r) => ({
+          id: r.id,
+          type: r.type,
+          orderId: r.order_id ?? undefined,
+          message: r.message,
+          details: r.details,
+          createdAt: new Date(r.created_at).toISOString(),
+        })),
+      };
+    } catch (err) {
+      console.error('[store] PostgreSQL getOverview error, using fallback:', err);
+    }
   }
 
   const store = loadLocalStore();
