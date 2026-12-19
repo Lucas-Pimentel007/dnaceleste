@@ -731,25 +731,28 @@ export function resolveSafeDeliveryDir(orderId: string): string {
   if (!sanitized) {
     throw new Error('Invalid order ID');
   }
-  const resolved = path.resolve(DELIVERIES_DIR, sanitized);
-  if (!resolved.startsWith(DELIVERIES_DIR + path.sep)) {
-    throw new Error('Unsafe path resolution');
-  }
-  try {
-    if (!fs.existsSync(resolved)) {
-      fs.mkdirSync(resolved, { recursive: true });
-    }
-    return resolved;
-  } catch (err) {
-    console.warn('[store] Falling back to tmpdir for delivery assets:', err);
-    const tmpBase = path.resolve(os.tmpdir(), 'dna-celeste-deliveries');
-    const tmpResolved = path.resolve(tmpBase, sanitized);
-    if (!tmpResolved.startsWith(tmpBase + path.sep)) {
+  const useTmpOnly = process.env.VERCEL === '1';
+  if (!useTmpOnly) {
+    const resolved = path.resolve(DELIVERIES_DIR, sanitized);
+    if (!resolved.startsWith(DELIVERIES_DIR + path.sep)) {
       throw new Error('Unsafe path resolution');
     }
-    if (!fs.existsSync(tmpResolved)) {
-      fs.mkdirSync(tmpResolved, { recursive: true });
+    try {
+      if (!fs.existsSync(resolved)) {
+        fs.mkdirSync(resolved, { recursive: true });
+      }
+      return resolved;
+    } catch (err) {
+      console.warn('[store] Falling back to tmpdir for delivery assets:', err);
     }
-    return tmpResolved;
   }
+  const tmpBase = path.resolve(os.tmpdir(), 'dna-celeste-deliveries');
+  const tmpResolved = path.resolve(tmpBase, sanitized);
+  if (!tmpResolved.startsWith(tmpBase + path.sep)) {
+    throw new Error('Unsafe path resolution');
+  }
+  if (!fs.existsSync(tmpResolved)) {
+    fs.mkdirSync(tmpResolved, { recursive: true });
+  }
+  return tmpResolved;
 }

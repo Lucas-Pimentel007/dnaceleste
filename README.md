@@ -20,6 +20,17 @@ npm run build
 NODE_ENV=production npm start
 ```
 
+## Despliegue en Vercel (con rutas `/api/*`)
+
+Este proyecto incluye `api/index.ts` y `vercel.json` para que Vercel ejecute todas las rutas del servidor (`/api/webhook/cakto`, `/api/sessions`, `/api/deliveries/*`, etc.) como Serverless Functions con `bodyParser: false` (preservando el cuerpo exacto para la verificación HMAC-SHA256).
+
+En **Vercel → Settings → Environment Variables**, configura:
+- `CAKTO_WEBHOOK_SECRET` (obligatoria — en producción la ruta rechaza con `401` si falta o la firma es inválida)
+- `RESEND_API_KEY` (obligatoria para enviar correos)
+- `EMAIL_FROM` (obligatoria — remitente verificado en Resend)
+- `DATABASE_URL` (recomendada para persistencia PostgreSQL en producción)
+- Opcionales: `APP_URL`, `CHECKOUT_URL`, `WHATSAPP_API_URL`, `WHATSAPP_API_TOKEN`, `ADMIN_TOKEN`.
+
 ## Variables de ambiente
 
 Copia `.env.example` a `.env` y configura:

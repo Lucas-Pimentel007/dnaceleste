@@ -247,7 +247,11 @@ export async function processCaktoPurchaseEvent(
     certificateNumber,
     modelId,
   });
-  fs.writeFileSync(path.resolve(deliveryDir, 'certificate.pdf'), certificatePdf);
+  try {
+    fs.writeFileSync(path.resolve(deliveryDir, 'certificate.pdf'), certificatePdf);
+  } catch (err) {
+    console.warn('[webhookHandler] Could not cache certificate.pdf to disk:', err);
+  }
 
   const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
   const certificatePdfUrl = `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/certificate.pdf`;
@@ -262,7 +266,11 @@ export async function processCaktoPurchaseEvent(
       profileTitle,
       dateText: issuedDate,
     });
-    fs.writeFileSync(path.resolve(deliveryDir, 'credencial.pdf'), credencialPdf);
+    try {
+      fs.writeFileSync(path.resolve(deliveryDir, 'credencial.pdf'), credencialPdf);
+    } catch (err) {
+      console.warn('[webhookHandler] Could not cache credencial.pdf to disk:', err);
+    }
     credencialPdfUrl = `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/credencial.pdf`;
   }
 
@@ -371,7 +379,7 @@ export async function processCaktoPurchaseEvent(
     }
   }
 
-  // Pre-generate wallpaper 1 PNG
+  // Pre-generate wallpaper 1 PNG (non-fatal cache)
   try {
     const wp1 = await generateBonusWallpaperPng({
       index: 1,
@@ -380,7 +388,7 @@ export async function processCaktoPurchaseEvent(
     });
     fs.writeFileSync(path.resolve(deliveryDir, 'wallpaper-1.png'), wp1);
   } catch (err) {
-    console.warn('Could not pre-generate wallpaper 1:', err);
+    console.warn('[webhookHandler] Could not pre-generate wallpaper 1:', err);
   }
 
   const delivery: DeliveryRecord = {
