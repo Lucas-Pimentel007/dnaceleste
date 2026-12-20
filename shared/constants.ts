@@ -468,10 +468,11 @@ export function buildCheckoutUrl(
   trackingParams: Record<string, string>
 ): string {
   const url = new URL(baseCheckoutUrl || DEFAULT_CHECKOUT_URL);
-  for (const key of TRACKING_PARAMS) {
-    const value = trackingParams[key];
-    if (value && value.trim().length > 0 && !url.searchParams.has(key)) {
-      url.searchParams.set(key, value.trim());
+  for (const [rawKey, rawValue] of Object.entries(trackingParams)) {
+    const key = rawKey.trim();
+    const value = typeof rawValue === 'string' ? rawValue.trim() : '';
+    if (key.length > 0 && value.length > 0 && !url.searchParams.has(key)) {
+      url.searchParams.set(key, value);
     }
   }
   url.searchParams.set('callback', sessionId);

@@ -23,7 +23,6 @@ import {
   QUIZ_P2_OPTIONS,
   QUIZ_P3_OPTIONS,
   SORTEO_PRIZE_TEXT,
-  TRACKING_PARAMS,
   buildCheckoutUrl,
   formatDateEsMx,
   formatUsd,
@@ -87,15 +86,61 @@ function saveLocalSession(data: Record<string, unknown>): void {
 }
 
 function captureInitialTrackingParams(): Record<string, string> {
-  const params = new URLSearchParams(window.location.search);
   const captured: Record<string, string> = {};
-  for (const key of TRACKING_PARAMS) {
-    const val = params.get(key);
-    if (val && val.trim().length > 0) {
-      captured[key] = val.trim();
+  if (typeof window === 'undefined') return captured;
+  const params = new URLSearchParams(window.location.search);
+  params.forEach((val, key) => {
+    const cleanKey = key.trim();
+    const cleanVal = val.trim();
+    if (cleanKey.length > 0 && cleanVal.length > 0) {
+      captured[cleanKey] = cleanVal;
     }
-  }
+  });
   return captured;
+}
+
+function getMergedTrackingParams(base: Record<string, string>): Record<string, string> {
+  const merged: Record<string, string> = { ...base };
+  if (typeof window === 'undefined') return merged;
+  const live = new URLSearchParams(window.location.search);
+  live.forEach((val, key) => {
+    const cleanKey = key.trim();
+    const cleanVal = val.trim();
+    if (cleanKey.length > 0 && cleanVal.length > 0) {
+      merged[cleanKey] = cleanVal;
+    }
+  });
+  return merged;
+}
+
+function appendParamsPreservingDestination(
+  rawUrl: string,
+  params: Record<string, string>
+): string {
+  try {
+    const url = new URL(rawUrl, window.location.href);
+    for (const [key, value] of Object.entries(params)) {
+      if (key && value && !url.searchParams.has(key)) {
+        url.searchParams.set(key, value);
+      }
+    }
+    return url.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+function isExternalCheckoutUrl(rawUrl: string): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl, window.location.href);
+    return (
+      parsed.origin !== window.location.origin &&
+      /cakto|checkout|pay\.|hotmart|kiwify|eduzz|monetizze|braip|stripe/i.test(parsed.href)
+    );
+  } catch {
+    return false;
+  }
 }
 
 export default function App() {
@@ -354,8 +399,71 @@ export default function App() {
 
   const checkoutHref = useMemo(() => {
     const callbackId = sessionId || 'preview-session';
-    return buildCheckoutUrl(checkoutBaseUrl, callbackId, trackingRef.current);
-  }, [checkoutBaseUrl, sessionId]);
+    const merged = getMergedTrackingParams(trackingRef.current);
+    return buildCheckoutUrl(checkoutBaseUrl, callbackId, merged);
+  }, [checkoutBaseUrl, sessionId, step]);
+
+  // Force all current URL params onto any external checkout links, forms, or iframes
+  // without blocking native <a href> navigation so LowTrack pixel fires InitiateCheckout.
+  useEffect(() => {
+    const syncCheckoutTargets = () => {
+      const merged = getMergedTrackingParams(trackingRef.current);
+      if (Object.keys(merged).length === 0) return;
+
+      document.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
+        const href = anchor.getAttribute('href') || '';
+        if (anchor.dataset.checkoutLink === 'true' || isExternalCheckoutUrl(href)) {
+          const updated = appendParamsPreservingDestination(href, merged);
+          if (updated !== anchor.href) {
+            anchor.setAttribute('href', updated);
+          }
+        }
+      });
+
+      document.querySelectorAll<HTMLFormElement>('form[action]').forEach((form) => {
+        const action = form.getAttribute('action') || '';
+        if (isExternalCheckoutUrl(action)) {
+          const updated = appendParamsPreservingDestination(action, merged);
+          if (updated !== action) {
+            form.setAttribute('action', updated);
+          }
+        }
+      });
+
+      document.querySelectorAll<HTMLIFrameElement>('iframe[src]').forEach((iframe) => {
+        const src = iframe.getAttribute('src') || '';
+        if (isExternalCheckoutUrl(src)) {
+          const updated = appendParamsPreservingDestination(src, merged);
+          if (updated !== src) {
+            iframe.setAttribute('src', updated);
+          }
+        }
+      });
+    };
+
+    syncCheckoutTargets();
+
+    const handleBeforeClick = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const href = anchor.getAttribute('href') || '';
+      if (anchor.dataset.checkoutLink === 'true' || isExternalCheckoutUrl(href)) {
+        const merged = getMergedTrackingParams(trackingRef.current);
+        const updated = appendParamsPreservingDestination(href, merged);
+        if (updated !== anchor.href) {
+          anchor.setAttribute('href', updated);
+        }
+      }
+    };
+
+    document.addEventListener('pointerdown', handleBeforeClick, true);
+    document.addEventListener('focusin', handleBeforeClick, true);
+    return () => {
+      document.removeEventListener('pointerdown', handleBeforeClick, true);
+      document.removeEventListener('focusin', handleBeforeClick, true);
+    };
+  }, [step, checkoutHref]);
 
   const timerMinutes = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const timerSeconds = String(secondsLeft % 60).padStart(2, '0');
@@ -993,11 +1101,12 @@ export default function App() {
                     </p>
                   </div>
 
-                  {/* Checkout CTA Link (external Cakto with callback + tracking params preserved) */}
+                  {/* Checkout CTA Link (real external <a href> so LowTrack fires InitiateCheckout) */}
                   <a
                     href={checkoutHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    data-checkout-link="true"
                     className="w-full min-h-[56px] px-6 rounded-xl bg-gradient-to-r from-[#d4a43a] to-[#f0c75e] text-[#061126] font-extrabold text-base tracking-wide flex items-center justify-center gap-2 shadow-[0_8px_28px_rgba(240,199,94,0.3)] hover:brightness-105 active:scale-[0.99] transition"
                   >
                     <span>GARANTIZAR MI CERTIFICADO</span>
