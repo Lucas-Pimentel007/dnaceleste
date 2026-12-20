@@ -39,8 +39,8 @@ export const CAKTO_PRODUCTS = {
   main: {
     id: 'eba7d173-9525-493f-be31-fac966ac91b3',
     name: 'Certificado DNA Celeste — Edición Bicampeón 2026',
-    priceUsd: 10.0,
-    anchorPriceUsd: 20.0,
+    priceUsd: 7.0,
+    anchorPriceUsd: 14.0,
   },
   whatsapp: {
     id: 'fa17edc0-6326-421a-b5f4-d487b2290655',

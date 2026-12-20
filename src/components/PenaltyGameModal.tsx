@@ -19,32 +19,32 @@ const CORNERS: Array<{
     label: 'Ángulo superior izquierdo',
     targetClass: 'left-[3%] top-[5%]',
     ballPos: { left: '16%', top: '20%', scale: 0.56 },
-    // Realistic lateral dive right (away from top-left shot), stretched horizontally
-    keeperDive: 'translate(115%, 4%) rotate(72deg) scaleY(1.06)',
+    // Realistic lateral dive right — stays fully inside the goal frame under the crossbar
+    keeperDive: 'translate(18%, 2%) rotate(66deg) scale(0.84)',
   },
   {
     id: 'tr',
     label: 'Ángulo superior derecho',
     targetClass: 'right-[3%] top-[5%]',
     ballPos: { left: '84%', top: '20%', scale: 0.56 },
-    // Realistic lateral dive left (away from top-right shot), stretched horizontally
-    keeperDive: 'translate(-115%, 4%) rotate(-72deg) scaleY(1.06)',
+    // Realistic lateral dive left — stays fully inside the goal frame under the crossbar
+    keeperDive: 'translate(-18%, 2%) rotate(-66deg) scale(0.84)',
   },
   {
     id: 'bl',
     label: 'Esquina inferior izquierda',
     targetClass: 'left-[3%] bottom-[6%]',
     ballPos: { left: '16%', top: '57%', scale: 0.6 },
-    // Realistic low lateral dive right (away from bottom-left shot)
-    keeperDive: 'translate(120%, 10%) rotate(78deg) scaleY(1.08)',
+    // Realistic low lateral dive right — stays fallen inside the goal line
+    keeperDive: 'translate(22%, 6%) rotate(74deg) scale(0.82)',
   },
   {
     id: 'br',
     label: 'Esquina inferior derecha',
     targetClass: 'right-[3%] bottom-[6%]',
     ballPos: { left: '84%', top: '57%', scale: 0.6 },
-    // Realistic low lateral dive left (away from bottom-right shot)
-    keeperDive: 'translate(-120%, 10%) rotate(-78deg) scaleY(1.08)',
+    // Realistic low lateral dive left — stays fallen inside the goal line
+    keeperDive: 'translate(-22%, 6%) rotate(-74deg) scale(0.82)',
   },
 ];
 
@@ -170,8 +170,8 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
               <div className="absolute inset-x-0 top-0 h-1 bg-white/80" />
             </div>
 
-            {/* Goal Frame — wide frame so 4 corner targets never overlap even on 320px screens */}
-            <div className="absolute left-[4%] right-[4%] top-[10%] bottom-[32%] border-[5px] border-b-0 border-white/95 rounded-t-md shadow-[0_0_24px_rgba(255,255,255,0.2)]">
+            {/* Goal Frame — wide frame clipped cleanly so goalkeeper never escapes past posts or crossbar */}
+            <div className="absolute left-[4%] right-[4%] top-[10%] bottom-[32%] border-[5px] border-b-0 border-white/95 rounded-t-md overflow-hidden shadow-[0_0_24px_rgba(255,255,255,0.2)]">
               {/* Net mesh */}
               <div
                 className="w-full h-full opacity-35"
@@ -204,11 +204,11 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
                 </button>
               ))}
 
-              {/* Goalkeeper — centered with inline transform only (no Tailwind -translate-x-1/2), natural lateral dive */}
+              {/* Goalkeeper — centered with inline transform only (no Tailwind -translate-x-1/2), stays fallen inside the goal */}
               <div
                 className="absolute left-1/2 bottom-0 h-[88%] z-10 flex items-end justify-center pointer-events-none"
                 style={{
-                  transformOrigin: '50% 88%',
+                  transformOrigin: '50% 90%',
                   transform: activeCorner
                     ? `translateX(-50%) ${activeCorner.keeperDive}`
                     : 'translateX(-50%)',
@@ -250,7 +250,7 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
 
             {/* Goal overlay reveal */}
             {goalScored && (
-              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#061126]/74 backdrop-blur-[2px] animate-fade-up px-4 text-center">
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#061126]/62 backdrop-blur-[1.5px] animate-fade-up px-4 text-center">
                 <Trophy className="w-11 h-11 text-[#f0c75e] mb-1.5" />
                 <p className="font-display text-5xl font-extrabold tracking-wide text-white leading-none">
                   ¡GOOOOOL!
@@ -259,8 +259,8 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
                   Premio desbloqueado: 50% OFF
                 </p>
                 <p className="text-xs sm:text-sm text-slate-200 mt-1 tabular-nums">
-                  De <span className="line-through opacity-75">US$ 20</span> por solo{' '}
-                  <strong className="text-white">US$ 10</strong>
+                  De <span className="line-through opacity-75">US$ 14</span> por solo{' '}
+                  <strong className="text-white">US$ 7</strong>
                 </p>
               </div>
             )}

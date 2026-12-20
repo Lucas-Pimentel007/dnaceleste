@@ -2,7 +2,6 @@ import fs from 'fs';
 import path from 'path';
 import {
   DISCLAIMER_TEXT,
-  SORTEO_PRIZE_TEXT,
   escapeHtml,
   getModelById,
   type ModelId,
@@ -66,18 +65,6 @@ export function buildDeliveryEmailHtml(input: EmailDeliveryInput): string {
   const safeDesde = escapeHtml(input.aficionadoDesde);
   const safeDate = escapeHtml(input.issuedDate);
 
-  const raffleBlock = input.items.chance10x
-    ? `<div style="background:#0d2c5a;border:1px solid #d4a43a;border-radius:10px;padding:18px;margin:20px 0;">
-        <p style="margin:0 0 6px;color:#f0c75e;font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;">CHANCE TURBINADA 10X ACTIVADA</p>
-        <p style="margin:0 0 10px;color:#f8fafc;font-size:15px;">¡Tus números de la suerte para el <strong>Sorteo Bicampeón</strong> (${escapeHtml(SORTEO_PRIZE_TEXT)}) fueron multiplicados por 10!</p>
-        <p style="margin:0;color:#90d8f7;font-family:monospace;font-size:14px;line-height:1.7;">${input.raffleNumbers.map(escapeHtml).join(' · ')}</p>
-      </div>`
-    : `<div style="background:#0b2247;border:1px solid #26a9e0;border-radius:10px;padding:18px;margin:20px 0;">
-        <p style="margin:0 0 6px;color:#66c9f0;font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;">PARTICIPACIÓN EN EL SORTEO BICAMPEÓN</p>
-        <p style="margin:0 0 8px;color:#f8fafc;font-size:15px;">Ya estás participando por la <strong>${escapeHtml(SORTEO_PRIZE_TEXT)}</strong> con tu número de la suerte:</p>
-        <p style="margin:0;color:#f0c75e;font-family:monospace;font-size:16px;font-weight:700;">${escapeHtml(input.raffleNumbers[0] ?? 'SB-2026-0001')}</p>
-      </div>`;
-
   const credencialBlock =
     input.items.credencial && input.credencialPdfUrl
       ? `<div style="background:#0b2247;border:1px solid #d4a43a;border-radius:10px;padding:16px;margin:16px 0;">
@@ -139,7 +126,6 @@ export function buildDeliveryEmailHtml(input: EmailDeliveryInput): string {
 
               ${credencialBlock}
               ${whatsappBlock}
-              ${raffleBlock}
 
               <div style="background:#091d3b;border:1px dashed #d4a43a;border-radius:10px;padding:18px;margin:22px 0;">
                 <p style="margin:0 0 6px;color:#f0c75e;font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;">BONO SECRETO REVELADO</p>
@@ -182,9 +168,9 @@ export async function sendDeliveryEmail(
     `Tu certificado DNA Celeste (${input.certificateNumber}) está listo sin marca de agua (adjunto en PDF).`,
     `Descarga tu certificado PDF: ${input.certificatePdfUrl}`,
     input.credencialPdfUrl ? `Descarga tu Credencial Cementera PDF: ${input.credencialPdfUrl}` : '',
-    input.items.chance10x
-      ? `Chance Turbinada 10X activada. Tus números del Sorteo Bicampeón (${SORTEO_PRIZE_TEXT}): ${input.raffleNumbers.join(', ')}`
-      : `Participas en el Sorteo Bicampeón (${SORTEO_PRIZE_TEXT}) con el número: ${input.raffleNumbers[0]}`,
+    input.items.whatsapp
+      ? 'Entrega prioritaria por WhatsApp activada: tu paquete también fue registrado para envío directo a tu WhatsApp.'
+      : '',
     `Bono secreto revelado: 5 wallpapers 1080×1920 para celular (adjuntos y en estos enlaces):`,
     ...input.wallpaperUrls.map((u, i) => `  Wallpaper 0${i + 1}: ${u}`),
     '',

@@ -516,14 +516,14 @@ export default function App() {
   const timerMinutes = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const timerSeconds = String(secondsLeft % 60).padStart(2, '0');
 
-  const isQuizFunnel = step !== 'offer';
+  const isScrollableStep = step === 'offer' || step === 'models';
 
   return (
     <div
       className={
-        isQuizFunnel
-          ? 'h-[100dvh] w-full flex flex-col overflow-hidden bg-[#061126] text-slate-100'
-          : 'min-h-screen w-full flex flex-col bg-[#061126] text-slate-100'
+        isScrollableStep
+          ? 'min-h-screen w-full flex flex-col bg-[#061126] text-slate-100'
+          : 'h-[100dvh] w-full flex flex-col overflow-hidden bg-[#061126] text-slate-100'
       }
     >
       {/* Background Cruz Azul Anthem Audio (looping low volume until checkout click) */}
@@ -571,7 +571,11 @@ export default function App() {
           </div>
         </header>
       ) : (
-        <header className="shrink-0 z-30 h-12 sm:h-14 bg-[#040b18]/92 backdrop-blur-md border-b border-white/10">
+        <header
+          className={`shrink-0 z-30 h-12 sm:h-14 bg-[#040b18]/92 backdrop-blur-md border-b border-white/10 ${
+            step === 'models' ? 'sticky top-0' : ''
+          }`}
+        >
           <div className="max-w-5xl mx-auto h-full px-14 flex items-center justify-center">
             <button
               type="button"
@@ -590,9 +594,9 @@ export default function App() {
       {/* Main Content */}
       <main
         className={
-          isQuizFunnel
-            ? 'flex-1 min-h-0 w-full flex flex-col overflow-hidden'
-            : 'flex-1 w-full flex flex-col'
+          isScrollableStep
+            ? 'flex-1 w-full flex flex-col'
+            : 'flex-1 min-h-0 w-full flex flex-col overflow-hidden'
         }
       >
         {/* STEP 1: HOME — Exact 100dvh, zero scroll, CTA pinned at bottom, zero footer/text below CTA */}
@@ -881,98 +885,109 @@ export default function App() {
           </form>
         )}
 
-        {/* STEP 4: MODEL SELECTION — Exact 100dvh, 2x2 grid sized to fit, CTA pinned at bottom */}
+        {/* STEP 4: MODEL SELECTION — Scrollable vertical stack of 4 large full-width cards with fixed bottom CTA */}
         {step === 'models' && (
-          <section className="flex-1 min-h-0 w-full max-w-4xl mx-auto px-3 sm:px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col justify-between overflow-hidden animate-fade-up">
-            <div className="shrink-0 flex items-center justify-between gap-2 mb-2">
-              <div className="min-w-0">
-                <p className="text-[10px] sm:text-xs font-bold tracking-[0.18em] text-[#f0c75e] truncate">
-                  VISTA PREVIA · {certificateNumber}
-                </p>
-                <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-white leading-tight truncate">
-                  Elige tu modelo favorito
-                </h2>
+          <>
+            <section className="w-full max-w-lg mx-auto px-3 sm:px-5 pt-4 pb-28 animate-fade-up">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="min-w-0">
+                  <p className="text-[11px] sm:text-xs font-bold tracking-[0.18em] text-[#f0c75e] truncate">
+                    VISTA PREVIA · {certificateNumber}
+                  </p>
+                  <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-white leading-tight truncate">
+                    Elige tu modelo favorito
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('result');
+                    scrollToTop();
+                  }}
+                  className="text-xs font-semibold text-[#90d8f7] hover:text-white underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Editar nombre
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setStep('result')}
-                className="text-[11px] font-semibold text-[#90d8f7] hover:text-white underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Editar nombre
-              </button>
-            </div>
 
-            <div className="flex-1 min-h-0 grid grid-cols-2 gap-2.5 sm:gap-4 content-center">
-              {CERTIFICATE_MODELS.map((m) => {
-                const isSelected = selectedModelId === m.id;
-                const isRecommended = recommendedModelId === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setSelectedModelId(m.id)}
-                    className={`relative text-left rounded-xl overflow-hidden border-2 transition cursor-pointer flex flex-col ${
-                      isRecommended
-                        ? isSelected
-                          ? 'border-[#f0c75e] bg-[#103063] shadow-[0_0_28px_rgba(240,199,94,0.5)] ring-2 ring-[#f7dc8d]/60'
-                          : 'border-[#f0c75e] bg-[#0d254f] shadow-[0_0_22px_rgba(240,199,94,0.38)]'
-                        : isSelected
-                          ? 'border-[#26a9e0] bg-[#0e2a59] shadow-[0_0_20px_rgba(38,169,224,0.35)]'
-                          : 'border-white/12 bg-[#0b1e3d] hover:border-[#26a9e0]'
-                    }`}
-                  >
-                    <div className="relative p-1.5 sm:p-2 bg-[#061126]">
-                      {isRecommended && (
-                        <div className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1 rounded-md px-2 py-0.5 sm:px-2.5 sm:py-1 bg-gradient-to-r from-[#b8871f] via-[#f7dc8d] to-[#d4a43a] text-[#040b18] font-extrabold text-[9px] sm:text-[11px] tracking-wider uppercase animate-gold-shimmer pointer-events-none">
-                          <Sparkles className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 fill-[#040b18]" />
-                          <span>COMBINA CONTIGO</span>
+              <div className="flex flex-col gap-5">
+                {CERTIFICATE_MODELS.map((m) => {
+                  const isSelected = selectedModelId === m.id;
+                  const isRecommended = recommendedModelId === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setSelectedModelId(m.id)}
+                      aria-pressed={isSelected}
+                      className={`relative w-full text-left rounded-2xl overflow-hidden border-2 transition cursor-pointer flex flex-col ${
+                        isSelected
+                          ? isRecommended
+                            ? 'border-[#f0c75e] bg-[#103063] shadow-[0_0_32px_rgba(240,199,94,0.52)] ring-2 ring-[#f7dc8d]/70'
+                            : 'border-[#f0c75e] bg-[#0e2a59] shadow-[0_0_26px_rgba(240,199,94,0.4)] ring-2 ring-[#f0c75e]/60'
+                          : isRecommended
+                            ? 'border-[#f0c75e] bg-[#0d254f] shadow-[0_0_24px_rgba(240,199,94,0.38)]'
+                            : 'border-white/15 bg-[#0b1e3d] hover:border-[#26a9e0]'
+                      }`}
+                    >
+                      <div className="relative p-2 sm:p-2.5 bg-[#061126]">
+                        {isRecommended && (
+                          <div className="absolute top-3.5 left-3.5 z-10 inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 bg-gradient-to-r from-[#b8871f] via-[#f7dc8d] to-[#d4a43a] text-[#040b18] font-extrabold text-[11px] sm:text-xs tracking-wider uppercase animate-gold-shimmer pointer-events-none">
+                            <Sparkles className="w-3.5 h-3.5 shrink-0 fill-[#040b18]" />
+                            <span>COMBINA CONTIGO</span>
+                          </div>
+                        )}
+                        <CertificateCanvas
+                          modelId={m.id}
+                          name={name}
+                          dateText={issuedDate}
+                          certificateNumber={certificateNumber}
+                          showWatermark={true}
+                        />
+                      </div>
+                      <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs leading-tight">
+                            <span className="font-mono text-[#66c9f0]">Modelo {m.code}</span>
+                            {isRecommended && (
+                              <span className="font-bold text-[#f0c75e]"> · Recomendado</span>
+                            )}
+                          </p>
+                          <h3 className="font-display text-2xl sm:text-3xl font-bold text-white leading-tight mt-0.5">
+                            {m.title}
+                          </h3>
                         </div>
-                      )}
-                      <CertificateCanvas
-                        modelId={m.id}
-                        name={name}
-                        dateText={issuedDate}
-                        certificateNumber={certificateNumber}
-                        showWatermark={true}
-                      />
-                    </div>
-                    <div className="px-2.5 py-2 sm:px-3 sm:py-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-[10px] sm:text-[11px] leading-tight truncate">
-                          <span className="font-mono text-[#66c9f0]">{m.code}</span>
-                          {isRecommended && (
-                            <span className="font-bold text-[#f0c75e]"> · Recomendado</span>
-                          )}
-                        </p>
-                        <h3 className="font-display text-base sm:text-xl font-bold text-white leading-tight truncate">
-                          {m.title}
-                        </h3>
+                        <div
+                          className={`w-8 h-8 rounded-full border-2 flex items-center justify-center shrink-0 transition ${
+                            isSelected
+                              ? 'border-[#f0c75e] bg-[#f0c75e] text-[#061126] shadow-[0_0_12px_rgba(240,199,94,0.6)]'
+                              : 'border-white/35 bg-[#061126]/60'
+                          }`}
+                        >
+                          {isSelected && <Check className="w-4.5 h-4.5 stroke-[3]" />}
+                        </div>
                       </div>
-                      <div
-                        className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                          isSelected
-                            ? 'border-[#f0c75e] bg-[#f0c75e] text-[#061126]'
-                            : 'border-white/30'
-                        }`}
-                      >
-                        {isSelected && <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[3]" />}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
 
-            <button
-              type="button"
-              disabled={savingModel}
-              onClick={handleConfirmModel}
-              className="shrink-0 mt-3 w-full min-h-[52px] px-8 rounded-xl bg-gradient-to-r from-[#d4a43a] to-[#f0c75e] text-[#061126] font-extrabold text-sm sm:text-base tracking-wide flex items-center justify-center gap-2 hover:brightness-105 transition cursor-pointer"
-            >
-              <span>{savingModel ? 'GUARDANDO…' : 'CONTINUAR CON ESTE MODELO'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </section>
+            {/* Fixed bottom Continue bar — always visible during scroll without covering content */}
+            <div className="fixed bottom-0 inset-x-0 z-30 bg-[#040b18]/94 backdrop-blur-md border-t border-white/10 px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+              <div className="max-w-lg mx-auto">
+                <button
+                  type="button"
+                  disabled={savingModel}
+                  onClick={handleConfirmModel}
+                  className="w-full min-h-[54px] px-8 rounded-xl bg-gradient-to-r from-[#d4a43a] to-[#f0c75e] text-[#061126] font-extrabold text-sm sm:text-base tracking-wide flex items-center justify-center gap-2 shadow-[0_6px_24px_rgba(240,199,94,0.3)] hover:brightness-105 active:scale-[0.99] transition cursor-pointer disabled:opacity-60"
+                >
+                  <span>{savingModel ? 'GUARDANDO…' : 'CONTINUAR CON ESTE MODELO'}</span>
+                  <ArrowRight className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          </>
         )}
 
         {/* STEP 5: LOADING — Exact 100dvh, centered, zero scroll, zero footer */}
@@ -1067,10 +1082,10 @@ export default function App() {
               </span>
               <p className="text-base sm:text-lg font-bold text-slate-200 tabular-nums">
                 De{' '}
-                <span className="line-through text-slate-400 font-semibold">US$ 20</span>{' '}
+                <span className="line-through text-slate-400 font-semibold">US$ 14</span>{' '}
                 por solo{' '}
                 <span className="font-display text-4xl sm:text-5xl font-extrabold text-white align-middle ml-1">
-                  US$ 10
+                  US$ 7
                 </span>
               </p>
             </div>
@@ -1161,7 +1176,7 @@ export default function App() {
             <p className="text-xs sm:text-sm text-slate-200 text-center leading-relaxed px-2 flex items-start justify-center gap-2">
               <Mail className="w-4 h-4 text-[#66c9f0] shrink-0 mt-0.5" />
               <span>
-                Recibe tu certificado personalizado y toda la información del Sorteo Bicampeón directamente en tu correo.
+                Recibe tu certificado personalizado directamente en tu correo.
               </span>
             </p>
 
