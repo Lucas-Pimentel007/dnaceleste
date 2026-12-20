@@ -123,26 +123,57 @@ export function CertificateCanvas({
       ctx.fillStyle = model.numberBox.color;
       ctx.fillText(fullNumber, width * model.numberBox.cx, height * model.numberBox.cy);
 
-      // Diagonal repeated "VISTA PREVIA" watermark on preview only
+      // Strong diagonal repeated "VISTA PREVIA" watermark on preview only
+      // High contrast light+dark layering so it stays unmistakable across light parchment and dark navy
       if (showWatermark) {
         ctx.save();
         ctx.translate(width / 2, height / 2);
         ctx.rotate((-24 * Math.PI) / 180);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '800 54px "Barlow Condensed", Arial, sans-serif';
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
-        ctx.strokeStyle = 'rgba(6, 17, 38, 0.22)';
-        ctx.lineWidth = 3;
 
-        for (let row = -5; row <= 5; row++) {
-          for (let col = -3; col <= 3; col++) {
-            const x = col * 370 + (row % 2 === 0 ? 0 : 185);
-            const y = row * 165;
+        // Subtle repeating diagonal stripe lines behind text to block easy cropping/inpainting
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 2;
+        for (let y = -height * 1.1; y <= height * 1.1; y += 92) {
+          ctx.beginPath();
+          ctx.moveTo(-width * 1.2, y);
+          ctx.lineTo(width * 1.2, y);
+          ctx.stroke();
+        }
+
+        // Dense edge-to-edge repeating VISTA PREVIA grid (covers name, date, and number directly)
+        ctx.font = '900 58px "Barlow Condensed", Impact, Arial, sans-serif';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(6, 17, 38, 0.56)';
+        ctx.lineWidth = 7;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.54)';
+
+        const stepX = 300;
+        const stepY = 122;
+        for (let row = -7; row <= 7; row++) {
+          const offsetX = row % 2 === 0 ? 0 : stepX / 2;
+          for (let col = -4; col <= 4; col++) {
+            const x = col * stepX + offsetX;
+            const y = row * stepY;
             ctx.strokeText('VISTA PREVIA', x, y);
             ctx.fillText('VISTA PREVIA', x, y);
           }
         }
+        ctx.restore();
+
+        // Extra bold horizontal/angled stamp right across the central name band
+        ctx.save();
+        ctx.translate(width * model.nameBox.cx, height * model.nameBox.cy);
+        ctx.rotate((-10 * Math.PI) / 180);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '900 68px "Barlow Condensed", Impact, Arial, sans-serif';
+        ctx.strokeStyle = 'rgba(6, 17, 38, 0.52)';
+        ctx.lineWidth = 8;
+        ctx.fillStyle = 'rgba(247, 220, 141, 0.44)';
+        ctx.strokeText('VISTA PREVIA', 0, 0);
+        ctx.fillText('VISTA PREVIA', 0, 0);
         ctx.restore();
       }
     };

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { Trophy, ArrowRight } from 'lucide-react';
 
 interface PenaltyGameModalProps {
@@ -11,38 +11,57 @@ const CORNERS: Array<{
   id: CornerId;
   label: string;
   targetClass: string;
-  ballStyle: string;
+  ballPos: { left: string; top: string; scale: number };
   keeperDive: string;
 }> = [
   {
     id: 'tl',
     label: 'Ángulo superior izquierdo',
-    targetClass: 'left-[10%] top-[14%]',
-    ballStyle: 'translate(-128px, -118px) scale(0.55)',
-    keeperDive: 'translate(78px, 8px) rotate(22deg)',
+    targetClass: 'left-[3%] top-[5%]',
+    ballPos: { left: '16%', top: '20%', scale: 0.56 },
+    // Realistic lateral dive right (away from top-left shot), stretched horizontally
+    keeperDive: 'translate(115%, 4%) rotate(72deg) scaleY(1.06)',
   },
   {
     id: 'tr',
     label: 'Ángulo superior derecho',
-    targetClass: 'right-[10%] top-[14%]',
-    ballStyle: 'translate(128px, -118px) scale(0.55)',
-    keeperDive: 'translate(-78px, 8px) rotate(-22deg)',
+    targetClass: 'right-[3%] top-[5%]',
+    ballPos: { left: '84%', top: '20%', scale: 0.56 },
+    // Realistic lateral dive left (away from top-right shot), stretched horizontally
+    keeperDive: 'translate(-115%, 4%) rotate(-72deg) scaleY(1.06)',
   },
   {
     id: 'bl',
     label: 'Esquina inferior izquierda',
-    targetClass: 'left-[10%] bottom-[16%]',
-    ballStyle: 'translate(-128px, -48px) scale(0.58)',
-    keeperDive: 'translate(76px, -28px) rotate(-20deg)',
+    targetClass: 'left-[3%] bottom-[6%]',
+    ballPos: { left: '16%', top: '57%', scale: 0.6 },
+    // Realistic low lateral dive right (away from bottom-left shot)
+    keeperDive: 'translate(120%, 10%) rotate(78deg) scaleY(1.08)',
   },
   {
     id: 'br',
     label: 'Esquina inferior derecha',
-    targetClass: 'right-[10%] bottom-[16%]',
-    ballStyle: 'translate(128px, -48px) scale(0.58)',
-    keeperDive: 'translate(-76px, -28px) rotate(20deg)',
+    targetClass: 'right-[3%] bottom-[6%]',
+    ballPos: { left: '84%', top: '57%', scale: 0.6 },
+    // Realistic low lateral dive left (away from bottom-right shot)
+    keeperDive: 'translate(-120%, 10%) rotate(-78deg) scaleY(1.08)',
   },
 ];
+
+const CONFETTI_COLORS = ['#26a9e0', '#0077c8', '#ffffff', '#f0c75e', '#d4a43a', '#66c9f0'];
+
+interface ConfettiPiece {
+  id: number;
+  left: string;
+  width: number;
+  height: number;
+  color: string;
+  delay: string;
+  duration: string;
+  drift: string;
+  rot: string;
+  round: boolean;
+}
 
 export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
   const [chosenCorner, setChosenCorner] = useState<CornerId | null>(null);
@@ -50,57 +69,109 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
 
   const activeCorner = CORNERS.find((c) => c.id === chosenCorner);
 
+  const confettiPieces = useMemo<ConfettiPiece[]>(() => {
+    return Array.from({ length: 56 }, (_, i) => {
+      const leftPct = (i * 19 + (i % 7) * 11) % 98;
+      const isStrip = i % 3 !== 0;
+      const color = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+      const delayMs = (i % 14) * 110;
+      const durationMs = 2600 + (i % 9) * 240;
+      const driftPx = (i % 2 === 0 ? 1 : -1) * (18 + (i % 6) * 14);
+      const rotDeg = (i % 2 === 0 ? 1 : -1) * (420 + (i % 5) * 160);
+      return {
+        id: i,
+        left: `${leftPct}%`,
+        width: isStrip ? 8 + (i % 4) : 9,
+        height: isStrip ? 14 + (i % 6) : 9,
+        color,
+        delay: `${delayMs}ms`,
+        duration: `${durationMs}ms`,
+        drift: `${driftPx}px`,
+        rot: `${rotDeg}deg`,
+        round: !isStrip,
+      };
+    });
+  }, []);
+
   const handleShoot = (corner: CornerId) => {
     if (chosenCorner) return; // 1 chance only
     setChosenCorner(corner);
-    setTimeout(() => {
+    window.setTimeout(() => {
       setGoalScored(true);
-    }, 520);
+    }, 560);
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#040b18]/90 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#040b18]/92 backdrop-blur-sm p-2 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="penalty-title"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-[#d4a43a]/50 bg-gradient-to-b from-[#0b1e3d] to-[#061126] shadow-2xl overflow-hidden animate-fade-up">
-        <div className="px-6 pt-6 pb-4 text-center border-b border-white/10">
-          <p className="text-xs font-bold tracking-[0.18em] text-[#f0c75e] mb-1">
+      {/* Blue, white, and gold falling confetti burst across the screen on goal */}
+      {goalScored && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[60] pointer-events-none overflow-hidden"
+        >
+          {confettiPieces.map((piece) => (
+            <span
+              key={piece.id}
+              className="absolute top-0 animate-confetti-fall"
+              style={
+                {
+                  left: piece.left,
+                  width: `${piece.width}px`,
+                  height: `${piece.height}px`,
+                  backgroundColor: piece.color,
+                  borderRadius: piece.round ? '9999px' : '2px',
+                  animationDelay: piece.delay,
+                  animationDuration: piece.duration,
+                  '--confetti-drift': piece.drift,
+                  '--confetti-rot': piece.rot,
+                } as CSSProperties
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="relative z-10 w-full max-w-xl rounded-2xl border border-[#d4a43a]/55 bg-gradient-to-b from-[#0b1e3d] to-[#061126] shadow-2xl overflow-hidden animate-fade-up flex flex-col max-h-[94dvh]">
+        <div className="px-4 sm:px-6 pt-5 pb-3.5 text-center border-b border-white/10 shrink-0">
+          <p className="text-[11px] sm:text-xs font-bold tracking-[0.18em] text-[#f0c75e] mb-1">
             DESAFÍO PENALTI · 1 OPORTUNIDAD
           </p>
           <h2
             id="penalty-title"
-            className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white text-balance"
+            className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-none text-balance"
           >
             Haz un gol y gana tu premio
           </h2>
-          <p className="text-sm text-slate-300 mt-1">
+          <p className="text-xs sm:text-sm text-slate-300 mt-1.5">
             {goalScored
               ? '¡GOOOOOL! Acabas de desbloquear el descuento del bicampeón.'
               : 'Elige una de las 4 esquinas de la portería para patear.'}
           </p>
         </div>
 
-        {/* Stadium Goal Scene */}
-        <div className="p-5">
+        {/* Stadium Goal Scene — tall & wide on mobile for comfortable finger taps */}
+        <div className="p-2.5 sm:p-5 flex-1 flex flex-col justify-center">
           <div
-            className={`relative mx-auto w-full aspect-[16/10] rounded-xl overflow-hidden border border-white/15 bg-gradient-to-b from-[#0a2347] via-[#0e3970] to-[#11643d] ${
+            className={`relative mx-auto w-full aspect-[5/4] sm:aspect-[16/10] min-h-[290px] sm:min-h-[340px] rounded-xl overflow-hidden border border-white/15 bg-gradient-to-b from-[#0a2347] via-[#0e3970] to-[#11643d] ${
               goalScored ? 'animate-net-shake' : ''
             }`}
           >
             {/* Stadium spotlight glow */}
-            <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#66c9f0]/25 to-transparent pointer-events-none" />
+            <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#66c9f0]/28 to-transparent pointer-events-none" />
 
             {/* Pitch grass stripes */}
             <div className="absolute inset-x-0 bottom-0 h-[34%] bg-gradient-to-b from-[#166534] to-[#0d4623]">
               <div className="w-full h-full opacity-20 bg-[repeating-linear-gradient(90deg,transparent,transparent_28px,#ffffff_28px,#ffffff_30px)]" />
-              <div className="absolute inset-x-0 top-0 h-1 bg-white/75" />
+              <div className="absolute inset-x-0 top-0 h-1 bg-white/80" />
             </div>
 
-            {/* Goal Frame */}
-            <div className="absolute left-[8%] right-[8%] top-[12%] bottom-[32%] border-[5px] border-b-0 border-white/95 rounded-t-md shadow-[0_0_24px_rgba(255,255,255,0.2)]">
+            {/* Goal Frame — wide frame so 4 corner targets never overlap even on 320px screens */}
+            <div className="absolute left-[4%] right-[4%] top-[10%] bottom-[32%] border-[5px] border-b-0 border-white/95 rounded-t-md shadow-[0_0_24px_rgba(255,255,255,0.2)]">
               {/* Net mesh */}
               <div
                 className="w-full h-full opacity-35"
@@ -111,7 +182,7 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
                 }}
               />
 
-              {/* 4 Corner Targets */}
+              {/* 4 Corner Targets — well separated & finger-friendly */}
               {CORNERS.map((corner) => (
                 <button
                   key={corner.id}
@@ -119,25 +190,29 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
                   disabled={Boolean(chosenCorner)}
                   onClick={() => handleShoot(corner.id)}
                   aria-label={corner.label}
-                  className={`absolute ${corner.targetClass} z-20 w-12 h-12 min-w-[44px] min-h-[44px] rounded-full border-2 border-[#f0c75e] bg-[#061126]/65 flex items-center justify-center transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-[#f0c75e] ${
+                  className={`absolute ${corner.targetClass} z-20 w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 border-[#f0c75e] bg-[#061126]/70 shadow-[0_0_16px_rgba(240,199,94,0.45)] flex items-center justify-center transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-[#f0c75e] ${
                     chosenCorner
                       ? chosenCorner === corner.id
-                        ? 'scale-110 bg-[#f0c75e]/40'
+                        ? 'scale-110 bg-[#f0c75e]/45'
                         : 'opacity-25'
-                      : 'hover:scale-110 hover:bg-[#f0c75e]/35 cursor-pointer'
+                      : 'hover:scale-110 active:scale-95 hover:bg-[#f0c75e]/35 cursor-pointer'
                   }`}
                 >
-                  <span className="w-4 h-4 rounded-full border-2 border-white flex items-center justify-center">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#f0c75e]" />
+                  <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full border-2 border-white flex items-center justify-center">
+                    <span className="w-2 h-2 rounded-full bg-[#f0c75e]" />
                   </span>
                 </button>
               ))}
 
-              {/* Goalkeeper diving opposite way */}
+              {/* Goalkeeper — centered with inline transform only (no Tailwind -translate-x-1/2), natural lateral dive */}
               <div
-                className="absolute left-1/2 bottom-0 h-[88%] z-10 flex items-end justify-center transition-transform duration-500 ease-out pointer-events-none"
+                className="absolute left-1/2 bottom-0 h-[88%] z-10 flex items-end justify-center pointer-events-none"
                 style={{
-                  transform: `translateX(-50%) ${activeCorner ? activeCorner.keeperDive : ''}`,
+                  transformOrigin: '50% 88%',
+                  transform: activeCorner
+                    ? `translateX(-50%) ${activeCorner.keeperDive}`
+                    : 'translateX(-50%)',
+                  transition: 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
               >
                 <img
@@ -149,14 +224,20 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
               </div>
             </div>
 
-            {/* Soccer Ball */}
+            {/* Soccer Ball — responsive percentage trajectory directly into chosen corner */}
             <div
-              className="absolute left-1/2 bottom-[10%] -translate-x-1/2 transition-transform duration-500 ease-out pointer-events-none"
+              className="absolute z-15 pointer-events-none"
               style={{
-                transform: `translateX(-50%) ${activeCorner ? activeCorner.ballStyle : ''}`,
+                left: activeCorner ? activeCorner.ballPos.left : '50%',
+                top: activeCorner ? activeCorner.ballPos.top : '84%',
+                transform: `translate(-50%, -50%) scale(${activeCorner ? activeCorner.ballPos.scale : 1}) rotate(${
+                  activeCorner ? (activeCorner.id === 'tl' || activeCorner.id === 'bl' ? -300 : 300) : 0
+                }deg)`,
+                transition:
+                  'left 520ms cubic-bezier(0.22, 1, 0.36, 1), top 520ms cubic-bezier(0.22, 1, 0.36, 1), transform 520ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
-              <svg width="42" height="42" viewBox="0 0 42 42" fill="none" aria-hidden="true">
+              <svg width="46" height="46" viewBox="0 0 42 42" fill="none" aria-hidden="true">
                 <circle cx="21" cy="21" r="19" fill="#f8fafc" stroke="#0f172a" strokeWidth="2.5" />
                 <polygon points="21,12 28,17 25,25 17,25 14,17" fill="#061126" />
                 <line x1="21" y1="12" x2="21" y2="3" stroke="#061126" strokeWidth="2" />
@@ -169,17 +250,17 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
 
             {/* Goal overlay reveal */}
             {goalScored && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#061126]/72 backdrop-blur-[2px] animate-fade-up px-4 text-center">
-                <Trophy className="w-10 h-10 text-[#f0c75e] mb-1.5" />
-                <p className="font-display text-4xl font-extrabold tracking-wide text-white">
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#061126]/74 backdrop-blur-[2px] animate-fade-up px-4 text-center">
+                <Trophy className="w-11 h-11 text-[#f0c75e] mb-1.5" />
+                <p className="font-display text-5xl font-extrabold tracking-wide text-white leading-none">
                   ¡GOOOOOL!
                 </p>
-                <p className="text-sm font-semibold text-[#f0c75e] mt-1">
+                <p className="text-sm sm:text-base font-bold text-[#f0c75e] mt-2">
                   Premio desbloqueado: 50% OFF
                 </p>
-                <p className="text-xs text-slate-200 mt-1 tabular-nums">
-                  De <span className="line-through opacity-75">US$ 20,00</span> por{' '}
-                  <strong className="text-white">US$ 10,00</strong>
+                <p className="text-xs sm:text-sm text-slate-200 mt-1 tabular-nums">
+                  De <span className="line-through opacity-75">US$ 20</span> por solo{' '}
+                  <strong className="text-white">US$ 10</strong>
                 </p>
               </div>
             )}
@@ -189,14 +270,16 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
             <button
               type="button"
               onClick={onClaimPrize}
-              className="mt-5 w-full min-h-[52px] rounded-xl bg-gradient-to-r from-[#d4a43a] to-[#f0c75e] text-[#061126] font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.99] transition cursor-pointer"
+              className="mt-4 w-full min-h-[54px] rounded-xl bg-gradient-to-r from-[#d4a43a] to-[#f0c75e] text-[#061126] font-extrabold text-sm sm:text-base tracking-wide flex items-center justify-center gap-2 shadow-[0_6px_24px_rgba(240,199,94,0.35)] hover:brightness-105 active:scale-[0.99] transition cursor-pointer"
             >
               <span>RECLAMAR MI PREMIO</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
-            <p className="text-center text-xs text-slate-400 mt-4">
-              {chosenCorner ? '¡Gran disparo!' : 'Toca cualquiera de los 4 objetivos dorados en la portería'}
+            <p className="text-center text-xs text-slate-300 mt-3.5">
+              {chosenCorner
+                ? '¡Gran disparo!'
+                : 'Toca cualquiera de los 4 objetivos dorados en la portería'}
             </p>
           )}
         </div>

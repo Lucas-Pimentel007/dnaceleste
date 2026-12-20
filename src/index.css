@@ -70,6 +70,31 @@
   80% { transform: translateX(3px); }
 }
 
+@keyframes dna-gold-shimmer {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes dna-badge-pulse {
+  0%, 100% { box-shadow: 0 2px 12px rgba(240, 199, 94, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.35) inset; }
+  50% { box-shadow: 0 2px 22px rgba(240, 199, 94, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.6) inset; }
+}
+
+@keyframes dna-confetti-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(0deg);
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--confetti-drift, 24px), 108vh, 0) rotate(var(--confetti-rot, 720deg));
+    opacity: 0;
+  }
+}
+
 .animate-fade-up {
   animation: dna-fade-up 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -82,10 +107,23 @@
   animation: dna-net-shake 420ms ease-out;
 }
 
+.animate-gold-shimmer {
+  background-size: 220% 220%;
+  animation: dna-gold-shimmer 2.4s ease-in-out infinite, dna-badge-pulse 2s ease-in-out infinite;
+}
+
+.animate-confetti-fall {
+  animation-name: dna-confetti-fall;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1);
+  animation-fill-mode: forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
   .animate-toast-in,
-  .animate-net-shake {
+  .animate-net-shake,
+  .animate-gold-shimmer,
+  .animate-confetti-fall {
     animation: none;
   }
 }
