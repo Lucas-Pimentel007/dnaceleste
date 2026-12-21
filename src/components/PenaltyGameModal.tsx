@@ -261,11 +261,11 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
                   ¡GOOOOOL!
                 </p>
                 <p className="text-sm sm:text-base font-bold text-[#f0c75e] mt-2">
-                  Premio desbloqueado: 50% OFF
+                  Premio desbloqueado: 80% OFF
                 </p>
                 <p className="text-xs sm:text-sm text-slate-200 mt-1 tabular-nums">
-                  De <span className="line-through opacity-75">US$ 14</span> por solo{' '}
-                  <strong className="text-white">US$ 7</strong>
+                  De <span className="line-through opacity-75">US$ 24,50</span> por solo{' '}
+                  <strong className="text-white">US$ 4,90</strong>
                 </p>
               </div>
             )}

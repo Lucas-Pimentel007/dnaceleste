@@ -55,8 +55,8 @@ export const CAKTO_PRODUCTS = {
   main: {
     id: 'eba7d173-9525-493f-be31-fac966ac91b3',
     name: 'Certificado DNA Celeste — Edición Bicampeón 2026',
-    priceUsd: 7.0,
-    anchorPriceUsd: 14.0,
+    priceUsd: 4.9,
+    anchorPriceUsd: 24.5,
   },
   whatsapp: {
     id: 'fa17edc0-6326-421a-b5f4-d487b2290655',
@@ -72,7 +72,7 @@ export const CAKTO_PRODUCTS = {
     id: '5463bc5a-df6e-4407-9b9a-dc0c622e1b33',
     name: 'Chance Turbinada 10X',
     description:
-      'Multiplica por 10 tus números de la suerte en el Sorteo Bicampeón: camiseta oficial del Cruz Azul + vaso térmico + taza + llavero.',
+      'Multiplica por 10 tus números de la suerte en el Sorteo Bicampeón (1 de enero de 2027): camiseta oficial del Cruz Azul + vaso térmico + taza + llavero.',
     priceUsd: 6.9,
   },
   bundle: {

@@ -76,7 +76,7 @@ export default function LoadingStep({
             SORTEO BICAMPEÓN
           </p>
           <p className="text-xs text-slate-200 mt-0.5 leading-snug">
-            En unos segundos te espera un desafío de penalti para ganar un descuento exclusivo y participar por la {SORTEO_PRIZE_TEXT}.
+            En unos segundos te espera un desafío de penalti para ganar un descuento exclusivo y participar por la {SORTEO_PRIZE_TEXT}. Sorteo el 1 de enero de 2027.
           </p>
         </div>
       </div>

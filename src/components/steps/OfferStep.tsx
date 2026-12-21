@@ -56,14 +56,14 @@ export default function OfferStep({
       {/* Price Card — USD only */}
       <div className="relative rounded-2xl border-2 border-[#f0c75e]/70 bg-gradient-to-b from-[#0e2a59] to-[#0b1e3d] px-5 py-4 text-center shadow-[0_8px_28px_rgba(240,199,94,0.18)]">
         <span className="inline-block mb-2 rounded-md bg-gradient-to-r from-[#d4a43a] to-[#f0c75e] px-3 py-0.5 text-[11px] font-extrabold tracking-[0.14em] text-[#061126] uppercase">
-          50% OFF
+          80% OFF
         </span>
         <p className="text-base sm:text-lg font-bold text-slate-200 tabular-nums">
           De{' '}
-          <span className="line-through text-slate-400 font-semibold">US$ 14</span>{' '}
+          <span className="line-through text-slate-400 font-semibold">US$ 24,50</span>{' '}
           por solo{' '}
           <span className="font-display text-4xl sm:text-5xl font-extrabold text-white align-middle ml-1">
-            US$ 7
+            US$ 4,90
           </span>
         </p>
       </div>
@@ -72,7 +72,7 @@ export default function OfferStep({
       <div className="rounded-2xl border border-[#d4a43a]/50 bg-[#091b3a] px-4 py-3.5 text-center space-y-1.5">
         <div className="flex items-center justify-center gap-2 text-sm font-extrabold text-[#f7dc8d]">
           <Trophy className="w-4 h-4 shrink-0 text-[#f0c75e]" />
-          <span>Premio rescatado: 50% OFF + Bono Secreto</span>
+          <span>Premio rescatado: 80% OFF + Bono Secreto</span>
         </div>
         <p className="text-xs sm:text-sm font-semibold text-slate-200 tabular-nums">
           Tu Bono Secreto expira en:{' '}
@@ -93,7 +93,7 @@ export default function OfferStep({
             'archivo digital en alta calidad, listo para imprimir y enmarcar',
             'numeración conmemorativa individual',
             'Bono Secreto, premio de tu penal',
-            'participación en el Sorteo Bicampeón, según reglamento',
+            'Participación en el Sorteo Bicampeón (1 de enero de 2027), según reglamento.',
           ].map((item) => (
             <li key={item} className="flex items-start gap-2.5">
               <Check className="w-4.5 h-4.5 text-[#f0c75e] shrink-0 mt-0.5 stroke-[2.8]" />
@@ -105,9 +105,14 @@ export default function OfferStep({
 
       {/* Sorteo Bicampeón Preview Card */}
       <div className="rounded-2xl border border-[#26a9e0]/40 bg-gradient-to-b from-[#0b234d] to-[#061126] p-4 sm:p-5 space-y-3">
-        <h2 className="font-display text-2xl font-extrabold text-white text-center leading-none">
-          También podrás concursar por:
-        </h2>
+        <div className="text-center">
+          <h2 className="font-display text-2xl font-extrabold text-white leading-none">
+            También podrás concursar por:
+          </h2>
+          <p className="mt-1 text-xs font-bold text-[#f0c75e]">
+            Sorteo el 1 de enero de 2027
+          </p>
+        </div>
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3">
           <div className="space-y-1.5 text-center">
             <div className="rounded-xl overflow-hidden border border-white/15 aspect-[4/3] bg-[#061126]">
