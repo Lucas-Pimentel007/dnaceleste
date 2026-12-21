@@ -14,6 +14,7 @@ import {
   generateSessionShortCode,
   getCheckoutProvider,
   getRecommendedModelId,
+  resolveValidCheckoutUrl,
   type ModelId,
 } from '../shared/constants.ts';
 import { fetchAllowlistedAsset, isValidAssetKey } from './assets.ts';
@@ -150,14 +151,23 @@ export function createApp() {
     })
   );
 
-  // Public runtime config (never leaks secrets)
+  // Public runtime config (never leaks secrets or malformed non-URL env vars)
   app.get('/api/config', (_req, res) => {
     const provider = getCheckoutProvider(process.env.CHECKOUT_PROVIDER);
     const pricing = CHECKOUT_PRICING[provider];
-    const checkoutUrl =
+    const rawCheckoutUrl =
       provider === 'hotmart'
-        ? process.env.HOTMART_CHECKOUT_URL?.trim() || DEFAULT_HOTMART_CHECKOUT_URL
-        : process.env.CHECKOUT_URL?.trim() || DEFAULT_CHECKOUT_URL;
+        ? process.env.HOTMART_CHECKOUT_URL?.trim()
+        : process.env.CHECKOUT_URL?.trim();
+    const fallbackUrl =
+      provider === 'hotmart' ? DEFAULT_HOTMART_CHECKOUT_URL : DEFAULT_CHECKOUT_URL;
+    const checkoutUrl = resolveValidCheckoutUrl(rawCheckoutUrl, fallbackUrl);
+
+    if (rawCheckoutUrl && checkoutUrl === fallbackUrl && rawCheckoutUrl !== fallbackUrl) {
+      console.warn(
+        `[api/config] Invalid ${provider === 'hotmart' ? 'HOTMART_CHECKOUT_URL' : 'CHECKOUT_URL'} format; falling back to default checkout URL.`
+      );
+    }
 
     res.json({
       provider,

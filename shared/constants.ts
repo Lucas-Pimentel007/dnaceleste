@@ -37,6 +37,29 @@ export function getCheckoutProvider(raw?: string | null): CheckoutProvider {
   return (raw || '').trim().toLowerCase() === 'hotmart' ? 'hotmart' : 'cakto';
 }
 
+/**
+ * Ensures a checkout URL is a valid absolute http(s) URL.
+ * Falls back safely if an env var is missing, malformed, or accidentally contains a non-URL value.
+ */
+export function resolveValidCheckoutUrl(raw: unknown, fallbackUrl: string): string {
+  if (typeof raw !== 'string') return fallbackUrl;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallbackUrl;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      parsed.hostname.length > 0 &&
+      parsed.hostname.includes('.')
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall through to safe default
+  }
+  return fallbackUrl;
+}
+
 export const TRACKING_PARAMS = [
   'utm_source',
   'utm_medium',
@@ -535,7 +558,8 @@ export function buildCheckoutUrl(
   sessionId: string,
   trackingParams: Record<string, string>
 ): string {
-  const url = new URL(baseCheckoutUrl || DEFAULT_CHECKOUT_URL);
+  const safeBase = resolveValidCheckoutUrl(baseCheckoutUrl, DEFAULT_CHECKOUT_URL);
+  const url = new URL(safeBase);
   for (const [rawKey, rawValue] of Object.entries(trackingParams)) {
     const key = rawKey.trim();
     const value = typeof rawValue === 'string' ? rawValue.trim() : '';
@@ -557,7 +581,8 @@ export function buildCheckoutUrlForProvider(
   if (provider !== 'hotmart') {
     return buildCheckoutUrl(baseCheckoutUrl, sessionId, trackingParams);
   }
-  const url = new URL(baseCheckoutUrl || DEFAULT_HOTMART_CHECKOUT_URL);
+  const safeBase = resolveValidCheckoutUrl(baseCheckoutUrl, DEFAULT_HOTMART_CHECKOUT_URL);
+  const url = new URL(safeBase);
   for (const [rawKey, rawValue] of Object.entries(trackingParams)) {
     const key = rawKey.trim();
     const value = typeof rawValue === 'string' ? rawValue.trim() : '';
@@ -567,7 +592,7 @@ export function buildCheckoutUrlForProvider(
   }
   // Pass short alphanumeric session code (max 30 chars, no underscores) in free Hotmart param `xcod`
   // without overwriting LowTrack/Meta tracking params (`utm_*`, `sck`, `fbc`, `fbp`).
-  const safeCode = sessionShortCode.replace(/[^a-zA-Z0-9]/g, '').slice(0, 30);
+  const safeCode = (sessionShortCode || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 30);
   if (safeCode.length > 0) {
     url.searchParams.set('xcod', safeCode);
   }

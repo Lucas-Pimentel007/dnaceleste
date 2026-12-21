@@ -10,6 +10,7 @@ import {
   generateSessionShortCode,
   getCheckoutProvider,
   getRecommendedModelId,
+  resolveValidCheckoutUrl,
   type CheckoutConfig,
   type ModelId,
   type P1Answer,
@@ -46,6 +47,26 @@ function generateClientUuid(): string {
   });
 }
 
+function readLocalSession(): Record<string, unknown> {
+  try {
+    const raw = localStorage.getItem(LOCAL_SESSION_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    localStorage.removeItem(LOCAL_SESSION_KEY);
+    return {};
+  } catch {
+    try {
+      localStorage.removeItem(LOCAL_SESSION_KEY);
+    } catch {
+      // ignore storage cleanup errors
+    }
+    return {};
+  }
+}
+
 function saveLocalSession(data: Record<string, unknown>): void {
   try {
     localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(data));
@@ -57,28 +78,36 @@ function saveLocalSession(data: Record<string, unknown>): void {
 function captureInitialTrackingParams(): Record<string, string> {
   const captured: Record<string, string> = {};
   if (typeof window === 'undefined') return captured;
-  const params = new URLSearchParams(window.location.search);
-  params.forEach((val, key) => {
-    const cleanKey = key.trim();
-    const cleanVal = val.trim();
-    if (cleanKey.length > 0 && cleanVal.length > 0) {
-      captured[cleanKey] = cleanVal;
-    }
-  });
+  try {
+    const params = new URLSearchParams(window.location.search);
+    params.forEach((val, key) => {
+      const cleanKey = key.trim();
+      const cleanVal = val.trim();
+      if (cleanKey.length > 0 && cleanVal.length > 0) {
+        captured[cleanKey] = cleanVal;
+      }
+    });
+  } catch {
+    // ignore malformed location.search
+  }
   return captured;
 }
 
 function getMergedTrackingParams(base: Record<string, string>): Record<string, string> {
   const merged: Record<string, string> = { ...base };
   if (typeof window === 'undefined') return merged;
-  const live = new URLSearchParams(window.location.search);
-  live.forEach((val, key) => {
-    const cleanKey = key.trim();
-    const cleanVal = val.trim();
-    if (cleanKey.length > 0 && cleanVal.length > 0) {
-      merged[cleanKey] = cleanVal;
-    }
-  });
+  try {
+    const live = new URLSearchParams(window.location.search);
+    live.forEach((val, key) => {
+      const cleanKey = key.trim();
+      const cleanVal = val.trim();
+      if (cleanKey.length > 0 && cleanVal.length > 0) {
+        merged[cleanKey] = cleanVal;
+      }
+    });
+  } catch {
+    // ignore malformed location.search
+  }
   return merged;
 }
 
@@ -161,20 +190,22 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const issuedDate = useMemo(() => formatDateEsMx(new Date()), []);
 
+  // Validate any existing localStorage entry once on mount so stale/corrupted data never causes issues
+  useEffect(() => {
+    readLocalSession();
+  }, []);
+
   // Load single atomic checkout config (provider, price, anchor, checkoutUrl) from backend
   useEffect(() => {
     fetch('/api/config')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (!data) return;
+        if (!data || typeof data !== 'object') return;
         const provider = getCheckoutProvider(data.provider);
         const defaults = CHECKOUT_PRICING[provider];
         setCheckoutConfig({
           provider,
-          checkoutUrl:
-            typeof data.checkoutUrl === 'string' && data.checkoutUrl.trim().length > 0
-              ? data.checkoutUrl.trim()
-              : defaults.checkoutUrl,
+          checkoutUrl: resolveValidCheckoutUrl(data.checkoutUrl, defaults.checkoutUrl),
           priceUsd:
             typeof data.priceUsd === 'number' && Number.isFinite(data.priceUsd)
               ? data.priceUsd
@@ -438,22 +469,20 @@ export default function App() {
 
   const handleConfirmModel = async () => {
     setSavingModel(true);
-    try {
-      const existingRaw = localStorage.getItem(LOCAL_SESSION_KEY);
-      const existing = existingRaw ? JSON.parse(existingRaw) : {};
-      saveLocalSession({
-        ...existing,
-        id: sessionId || existing.id || generateClientUuid(),
-        name: name.trim() || existing.name,
-        quizAnswers: activeAnswers,
-        modelId: selectedModelId,
-        certificateNumber,
-        trackingParams: trackingRef.current,
-        updatedAt: new Date().toISOString(),
-      });
-    } catch {
-      // ignore localStorage read failure
-    }
+    const existing = readLocalSession();
+    saveLocalSession({
+      ...existing,
+      id: sessionId || (typeof existing.id === 'string' ? existing.id : generateClientUuid()),
+      shortCode:
+        sessionShortCode ||
+        (typeof existing.shortCode === 'string' ? existing.shortCode : generateSessionShortCode()),
+      name: name.trim() || (typeof existing.name === 'string' ? existing.name : ''),
+      quizAnswers: activeAnswers,
+      modelId: selectedModelId,
+      certificateNumber,
+      trackingParams: trackingRef.current,
+      updatedAt: new Date().toISOString(),
+    });
 
     if (sessionId) {
       try {
