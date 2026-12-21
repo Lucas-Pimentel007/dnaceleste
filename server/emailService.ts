@@ -222,6 +222,25 @@ export async function sendDeliveryEmail(
       }
     }
 
+    const payloadJson = JSON.stringify({
+      sender: {
+        name: sender.name,
+        email: sender.email,
+      },
+      to: [
+        {
+          email: input.toEmail,
+          name: input.buyerName,
+        },
+      ],
+      subject,
+      htmlContent: html,
+      textContent: textLines.join('\n'),
+      attachment: attachments,
+    });
+    const payloadKB = Math.round(Buffer.byteLength(payloadJson, 'utf8') / 1024);
+    const sendStart = Date.now();
+
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
@@ -229,27 +248,16 @@ export async function sendDeliveryEmail(
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      body: JSON.stringify({
-        sender: {
-          name: sender.name,
-          email: sender.email,
-        },
-        to: [
-          {
-            email: input.toEmail,
-            name: input.buyerName,
-          },
-        ],
-        subject,
-        htmlContent: html,
-        textContent: textLines.join('\n'),
-        attachment: attachments,
-      }),
-      signal: AbortSignal.timeout(6500),
+      body: payloadJson,
+      signal: AbortSignal.timeout(25000),
     });
+    const sendMs = Date.now() - sendStart;
 
     if (!res.ok) {
       const errBody = await res.text();
+      console.error(
+        `[emailService] Brevo HTTP ${res.status} for order=${input.orderId} (${sendMs}ms, payload=${payloadKB}KB)`
+      );
       return {
         subject,
         status: 'error',
@@ -259,6 +267,9 @@ export async function sendDeliveryEmail(
     }
 
     const data = (await res.json()) as { messageId?: string };
+    console.info(
+      `[emailService] Brevo sent order=${input.orderId} (${sendMs}ms, attachments=${attachments.length}, payload=${payloadKB}KB)`
+    );
     return {
       subject,
       status: 'sent',

@@ -4,9 +4,11 @@ import path from 'path';
 import {
   formatDateEsMx,
   generateCertificateNumber,
+  getModelById,
   resolvePurchasedItemsFromProductIds,
   type ModelId,
 } from '../shared/constants.ts';
+import { fetchAllowlistedAsset } from './assets.ts';
 import { sendDeliveryEmail, type WallpaperAttachment } from './emailService.ts';
 import {
   generateBonusWallpaperPng,
@@ -266,6 +268,7 @@ export async function processCaktoPurchaseEvent(
 
   const issuedDate = formatDateEsMx(new Date());
   const deliveryDir = resolveSafeDeliveryDir(orderId);
+  const tStart = Date.now();
 
   const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
   const certificatePdfUrl = `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/certificate.pdf`;
@@ -273,7 +276,17 @@ export async function processCaktoPurchaseEvent(
     ? `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/credencial.pdf`
     : undefined;
 
+  // Pre-warm model & mascot assets once (local disk WebP, zero duplicate remote fetches)
+  const tAssetsStart = Date.now();
+  const modelSpec = getModelById(modelId);
+  await Promise.all([
+    fetchAllowlistedAsset(modelSpec.assetKey),
+    fetchAllowlistedAsset('mascot'),
+  ]);
+  const assetLoadMs = Date.now() - tAssetsStart;
+
   // Generate watermark-free Certificate PDF, optional Credencial PDF, and all 5 wallpapers in parallel
+  const tGenStart = Date.now();
   const [certificatePdf, credencialPdf, wallpaperBuffers] = await Promise.all([
     generateCertificatePdf({
       name: buyerName,
@@ -300,8 +313,14 @@ export async function processCaktoPurchaseEvent(
       )
     ),
   ]);
+  const genMs = Date.now() - tGenStart;
+  const certPdfKB = Math.round(certificatePdf.length / 1024);
+  const wallpapersKB = Math.round(
+    wallpaperBuffers.reduce((sum, wp) => sum + wp.buffer.length, 0) / 1024
+  );
 
   // Cache generated artifacts to disk (non-fatal on read-only/ephemeral runtimes)
+  const tDiskStart = Date.now();
   try {
     fs.writeFileSync(path.resolve(deliveryDir, 'certificate.pdf'), certificatePdf);
   } catch (err) {
@@ -321,6 +340,7 @@ export async function processCaktoPurchaseEvent(
       console.warn(`[webhookHandler] Could not cache wallpaper-${wp.index}.png to disk:`, err);
     }
   }
+  const diskCacheMs = Date.now() - tDiskStart;
 
   const wallpaperUrls = [1, 2, 3, 4, 5].map(
     (idx) => `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/wallpaper/${idx}.png`
@@ -346,6 +366,7 @@ export async function processCaktoPurchaseEvent(
   });
 
   // Always send email delivery via Brevo (never blocked by WhatsApp)
+  const tEmailStart = Date.now();
   const emailResult = await sendDeliveryEmail({
     orderId,
     toEmail: targetEmail,
@@ -364,6 +385,11 @@ export async function processCaktoPurchaseEvent(
     wallpaperUrls,
     deliveryDir,
   });
+  const brevoSendMs = Date.now() - tEmailStart;
+  const totalMs = Date.now() - tStart;
+  console.info(
+    `[webhook/cakto] Timing order=${orderId} assets=${assetLoadMs}ms gen=${genMs}ms (pdf=${certPdfKB}KB wps=${wallpapersKB}KB) disk=${diskCacheMs}ms brevo=${brevoSendMs}ms total=${totalMs}ms email=${emailResult.status}`
+  );
 
   if (emailResult.status !== 'sent') {
     const reason =
@@ -687,9 +713,20 @@ export async function processHotmartPurchaseEvent(
 
   const issuedDate = formatDateEsMx(new Date());
   const deliveryDir = resolveSafeDeliveryDir(orderId);
+  const tStart = Date.now();
   const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
   const certificatePdfUrl = `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/certificate.pdf`;
 
+  // Pre-warm model & mascot assets once (local disk WebP, zero duplicate remote fetches)
+  const tAssetsStart = Date.now();
+  const modelSpec = getModelById(modelId);
+  await Promise.all([
+    fetchAllowlistedAsset(modelSpec.assetKey),
+    fetchAllowlistedAsset('mascot'),
+  ]);
+  const assetLoadMs = Date.now() - tAssetsStart;
+
+  const tGenStart = Date.now();
   const [certificatePdf, wallpaperBuffers] = await Promise.all([
     generateCertificatePdf({
       name: buyerName,
@@ -707,7 +744,13 @@ export async function processHotmartPurchaseEvent(
       )
     ),
   ]);
+  const genMs = Date.now() - tGenStart;
+  const certPdfKB = Math.round(certificatePdf.length / 1024);
+  const wallpapersKB = Math.round(
+    wallpaperBuffers.reduce((sum, wp) => sum + wp.buffer.length, 0) / 1024
+  );
 
+  const tDiskStart = Date.now();
   try {
     fs.writeFileSync(path.resolve(deliveryDir, 'certificate.pdf'), certificatePdf);
   } catch (err) {
@@ -720,6 +763,7 @@ export async function processHotmartPurchaseEvent(
       console.warn(`[webhook/hotmart] Could not cache wallpaper-${wp.index}.png to disk:`, err);
     }
   }
+  const diskCacheMs = Date.now() - tDiskStart;
 
   const wallpaperUrls = [1, 2, 3, 4, 5].map(
     (idx) => `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/wallpaper/${idx}.png`
@@ -729,6 +773,7 @@ export async function processHotmartPurchaseEvent(
   const nowIso = new Date().toISOString();
 
   // Send same Brevo email (certificate PDF + 5 bonus wallpapers; zero raffle info in email)
+  const tEmailStart = Date.now();
   const emailResult = await sendDeliveryEmail({
     orderId,
     toEmail: targetEmail,
@@ -745,6 +790,11 @@ export async function processHotmartPurchaseEvent(
     wallpaperUrls,
     deliveryDir,
   });
+  const brevoSendMs = Date.now() - tEmailStart;
+  const totalMs = Date.now() - tStart;
+  console.info(
+    `[webhook/hotmart] Timing tx=${orderId} assets=${assetLoadMs}ms gen=${genMs}ms (pdf=${certPdfKB}KB wps=${wallpapersKB}KB) disk=${diskCacheMs}ms brevo=${brevoSendMs}ms total=${totalMs}ms email=${emailResult.status}`
+  );
 
   if (emailResult.status !== 'sent') {
     const reason =

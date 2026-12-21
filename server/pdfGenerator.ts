@@ -8,6 +8,41 @@ import {
 } from '../shared/constants.ts';
 import { fetchAllowlistedAsset } from './assets.ts';
 
+let cachedMascotCirclePng: Buffer | null = null;
+let cachedMascotRoundedPng: Buffer | null = null;
+
+async function getMascotCirclePng(badgeSize: number): Promise<Buffer> {
+  if (cachedMascotCirclePng) return cachedMascotCirclePng;
+  const mascotAsset = await fetchAllowlistedAsset('mascot');
+  const circleMask = Buffer.from(
+    `<svg width="${badgeSize}" height="${badgeSize}" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="${badgeSize / 2}" cy="${badgeSize / 2}" r="${badgeSize / 2}" fill="#fff"/>
+    </svg>`
+  );
+  cachedMascotCirclePng = await sharp(mascotAsset.buffer)
+    .resize(badgeSize, badgeSize, { fit: 'cover' })
+    .composite([{ input: circleMask, blend: 'dest-in' }])
+    .png({ compressionLevel: 1 })
+    .toBuffer();
+  return cachedMascotCirclePng;
+}
+
+async function getMascotRoundedPng(mascotSize: number): Promise<Buffer> {
+  if (cachedMascotRoundedPng) return cachedMascotRoundedPng;
+  const mascotAsset = await fetchAllowlistedAsset('mascot');
+  const roundedMascotMask = Buffer.from(
+    `<svg width="${mascotSize}" height="${mascotSize}" xmlns="http://www.w3.org/2000/svg">
+      <rect width="${mascotSize}" height="${mascotSize}" rx="28" ry="28" fill="#ffffff"/>
+    </svg>`
+  );
+  cachedMascotRoundedPng = await sharp(mascotAsset.buffer)
+    .resize(mascotSize, mascotSize, { fit: 'cover' })
+    .composite([{ input: roundedMascotMask, blend: 'dest-in' }])
+    .png({ compressionLevel: 1 })
+    .toBuffer();
+  return cachedMascotRoundedPng;
+}
+
 function computeFittedFontSize(
   text: string,
   maxWidthPx: number,
@@ -125,9 +160,9 @@ export async function generateCertificatePdf(params: {
   >${escapeXml(fullNumber)}</text>
 </svg>`;
 
-  const pngBuffer = await sharp(asset.buffer)
+  const jpgBuffer = await sharp(asset.buffer)
     .composite([{ input: Buffer.from(overlaySvg), top: 0, left: 0 }])
-    .jpeg({ quality: 95, mozjpeg: true })
+    .jpeg({ quality: 84, mozjpeg: false })
     .toBuffer();
 
   const pdfDoc = await PDFDocument.create();
@@ -140,7 +175,7 @@ export async function generateCertificatePdf(params: {
   const pageHeight = Math.round((height / width) * pageWidth); // 561 pt
   const page = pdfDoc.addPage([pageWidth, pageHeight]);
 
-  const embedded = await pdfDoc.embedJpg(pngBuffer);
+  const embedded = await pdfDoc.embedJpg(jpgBuffer);
   page.drawImage(embedded, {
     x: 0,
     y: 0,
@@ -166,19 +201,8 @@ export async function generateCredencialPdf(params: {
   const width = 1280;
   const height = 800;
 
-  const mascotAsset = await fetchAllowlistedAsset('mascot');
   const mascotSize = 310;
-  const roundedMascotMask = Buffer.from(
-    `<svg width="${mascotSize}" height="${mascotSize}" xmlns="http://www.w3.org/2000/svg">
-      <rect width="${mascotSize}" height="${mascotSize}" rx="28" ry="28" fill="#ffffff"/>
-    </svg>`
-  );
-
-  const mascotPng = await sharp(mascotAsset.buffer)
-    .resize(mascotSize, mascotSize, { fit: 'cover' })
-    .composite([{ input: roundedMascotMask, blend: 'dest-in' }])
-    .png()
-    .toBuffer();
+  const mascotPng = await getMascotRoundedPng(mascotSize);
 
   const cleanName = params.name.trim().slice(0, 42) || 'Aficionado Celeste';
   const nameSize = computeFittedFontSize(cleanName, 740, 56, 28);
@@ -256,7 +280,7 @@ export async function generateCredencialPdf(params: {
       { input: Buffer.from(cardSvg), top: 0, left: 0 },
       { input: mascotPng, top: 210, left: 72 },
     ])
-    .jpeg({ quality: 95, mozjpeg: true })
+    .jpeg({ quality: 84, mozjpeg: false })
     .toBuffer();
 
   const pdfDoc = await PDFDocument.create();
@@ -311,7 +335,9 @@ const WALLPAPER_THEMES = [
 ];
 
 /**
- * Generates one of the 5 secret bonus 1080x1920 mobile wallpapers delivered via email.
+ * Generates one of the 5 secret bonus mobile wallpapers delivered via email.
+ * Uses SVG viewBox 1080x1920 scaled to crisp 720x1280 palette PNG (~85 KB each)
+ * so all 5 attachments build fast and upload to Brevo well under webhook timeouts.
  */
 export async function generateBonusWallpaperPng(params: {
   index: number; // 1..5
@@ -320,25 +346,15 @@ export async function generateBonusWallpaperPng(params: {
 }): Promise<Buffer> {
   const safeIdx = Math.max(1, Math.min(5, Math.floor(params.index))) - 1;
   const theme = WALLPAPER_THEMES[safeIdx];
-  const width = 1080;
-  const height = 1920;
+  const width = 720;
+  const height = 1280;
+  const badgeSize = 280;
 
-  const mascotAsset = await fetchAllowlistedAsset('mascot');
-  const badgeSize = 420;
-  const circleMask = Buffer.from(
-    `<svg width="${badgeSize}" height="${badgeSize}" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="${badgeSize / 2}" cy="${badgeSize / 2}" r="${badgeSize / 2}" fill="#fff"/>
-    </svg>`
-  );
-  const mascotCircle = await sharp(mascotAsset.buffer)
-    .resize(badgeSize, badgeSize, { fit: 'cover' })
-    .composite([{ input: circleMask, blend: 'dest-in' }])
-    .png()
-    .toBuffer();
+  const mascotCircle = await getMascotCirclePng(badgeSize);
 
   const cleanName = params.name.trim().slice(0, 32) || 'Aficionado Celeste';
   const svg = `
-<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
+<svg width="${width}" height="${height}" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="wbg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="${theme.accent2}"/>
@@ -351,9 +367,9 @@ export async function generateBonusWallpaperPng(params: {
       <stop offset="100%" stop-color="#b8871f"/>
     </linearGradient>
   </defs>
-  <rect width="${width}" height="${height}" fill="url(#wbg)"/>
-  <rect x="44" y="44" width="${width - 88}" height="${height - 88}" rx="40" fill="none" stroke="url(#wgold)" stroke-width="4" opacity="0.72"/>
-  <rect x="64" y="64" width="${width - 128}" height="${height - 128}" rx="30" fill="none" stroke="#66c9f0" stroke-width="2" opacity="0.32"/>
+  <rect width="1080" height="1920" fill="url(#wbg)"/>
+  <rect x="44" y="44" width="992" height="1832" rx="40" fill="none" stroke="url(#wgold)" stroke-width="4" opacity="0.72"/>
+  <rect x="64" y="64" width="952" height="1792" rx="30" fill="none" stroke="#66c9f0" stroke-width="2" opacity="0.32"/>
 
   <!-- Geometric stadium rays -->
   <polygon points="0,340 1080,0 1080,240 0,580" fill="#26a9e0" opacity="0.14"/>
@@ -383,8 +399,12 @@ export async function generateBonusWallpaperPng(params: {
   })
     .composite([
       { input: Buffer.from(svg), top: 0, left: 0 },
-      { input: mascotCircle, top: 860 - badgeSize / 2, left: 540 - badgeSize / 2 },
+      {
+        input: mascotCircle,
+        top: Math.round(height * (860 / 1920) - badgeSize / 2),
+        left: Math.round(width / 2 - badgeSize / 2),
+      },
     ])
-    .png({ compressionLevel: 7 })
+    .png({ compressionLevel: 4, palette: true, colors: 96, effort: 1 })
     .toBuffer();
 }
