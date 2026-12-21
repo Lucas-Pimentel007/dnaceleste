@@ -411,7 +411,9 @@ export async function saveDelivery(delivery: DeliveryRecord): Promise<DeliveryRe
       await pool.query(
         `INSERT INTO dna_deliveries (order_id, payload, created_at)
          VALUES ($1, $2::jsonb, $3)
-         ON CONFLICT (order_id) DO NOTHING`,
+         ON CONFLICT (order_id) DO UPDATE
+           SET payload = EXCLUDED.payload
+           WHERE (dna_deliveries.payload->>'emailStatus') IS DISTINCT FROM 'sent'`,
         [delivery.orderId, JSON.stringify(delivery), delivery.createdAt]
       );
       return delivery;

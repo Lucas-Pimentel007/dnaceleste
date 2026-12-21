@@ -349,11 +349,20 @@ export function createApp() {
       const result = await processCaktoPurchaseEvent(payload, getPublicBaseUrl(req));
       res.status(200).json(result);
     } catch (err) {
-      console.error('[webhook/cakto] Processing error:', err);
-      res.status(500).json({
-        error: 'Error processing webhook event',
-        detail: err instanceof Error ? err.message : 'Unknown error',
-      });
+      // Always respond 200 to Cakto after auth passes; do not mark order processed so retries can deliver
+      console.error(
+        '[webhook/cakto] Processing error (returning 200 to prevent webhook disable):',
+        err
+      );
+      await recordAlert({
+        type: 'email_error',
+        message: 'Error inesperado al procesar webhook de Cakto (se respondió 200)',
+        details: {
+          provider: 'cakto',
+          error: err instanceof Error ? err.message : 'Unknown error',
+        },
+      }).catch(() => {});
+      res.status(200).json({ status: 'error_logged', message: 'Webhook received' });
     }
   });
 

@@ -135,7 +135,7 @@ function generateRaffleNumbers(orderId: string, count: number): string[] {
 }
 
 export interface ProcessWebhookResult {
-  status: 'processed' | 'already_processed' | 'ignored';
+  status: 'processed' | 'already_processed' | 'ignored' | 'email_failed_retryable';
   message: string;
   delivery?: DeliveryRecord;
 }
@@ -173,14 +173,20 @@ export async function processCaktoPurchaseEvent(
   }
   const orderId = rawOrderId.replace(/[^a-zA-Z0-9_-]/g, '_');
 
-  // Strict idempotency by approved order ID
+  // Strict idempotency: only skip if a prior attempt already sent the email via Brevo
   const existing = await getDeliveryByOrderId(orderId);
-  if (existing) {
+  if (existing && existing.emailStatus === 'sent') {
+    console.info(`[webhook/cakto] Order ${orderId} already delivered via Brevo; skipping duplicate`);
     return {
       status: 'already_processed',
       message: `Order ${orderId} was already processed`,
       delivery: existing,
     };
+  }
+  if (existing) {
+    console.warn(
+      `[webhook/cakto] Retrying order ${orderId} (previous emailStatus=${existing.emailStatus})`
+    );
   }
 
   const productIds: string[] = [];
@@ -359,16 +365,30 @@ export async function processCaktoPurchaseEvent(
     deliveryDir,
   });
 
-  if (emailResult.status === 'error') {
+  if (emailResult.status !== 'sent') {
+    const reason =
+      emailResult.error ||
+      (emailResult.status === 'queued_preview'
+        ? 'BREVO_API_KEY não configurada (e-mail não enviado via Brevo)'
+        : `Status de e-mail inesperado: ${emailResult.status}`);
+    console.error(
+      `[webhook/cakto] Email NOT sent for order=${orderId} (status=${emailResult.status}): ${reason}. Order will NOT be marked as processed so webhook retries can deliver.`
+    );
     await recordAlert({
       type: 'email_error',
       orderId,
-      message: 'Error al enviar correo con Brevo',
+      message: 'Error al enviar correo con Brevo (no marcado como procesado)',
       details: {
-        error: emailResult.error,
+        provider: 'cakto',
+        emailStatus: emailResult.status,
+        error: reason,
         toEmail: targetEmail,
       },
     });
+    return {
+      status: 'email_failed_retryable',
+      message: `Email delivery failed for order ${orderId}; not marked as processed`,
+    };
   }
 
   // Optional WhatsApp bump delivery (non-blocking; queues for manual send if unconfigured or failed)
@@ -570,15 +590,22 @@ export async function processHotmartPurchaseEvent(
   }
   const orderId = rawTransaction.replace(/[^a-zA-Z0-9_-]/g, '_');
 
-  // Strict idempotency by Hotmart transaction ID
+  // Strict idempotency: only skip if a prior attempt already sent the email via Brevo
   const existing = await getDeliveryByOrderId(orderId);
-  if (existing) {
-    console.info(`[webhook/hotmart] Transaction ${orderId} already processed; skipping duplicate`);
+  if (existing && existing.emailStatus === 'sent') {
+    console.info(
+      `[webhook/hotmart] Transaction ${orderId} already delivered via Brevo; skipping duplicate`
+    );
     return {
       status: 'already_processed',
       message: `Transaction ${orderId} was already processed`,
       delivery: existing,
     };
+  }
+  if (existing) {
+    console.warn(
+      `[webhook/hotmart] Retrying transaction ${orderId} (previous emailStatus=${existing.emailStatus})`
+    );
   }
 
   const buyerEmail = (payload.data?.buyer?.email || '').toString().trim();
@@ -719,18 +746,30 @@ export async function processHotmartPurchaseEvent(
     deliveryDir,
   });
 
-  if (emailResult.status === 'error') {
-    console.error(`[webhook/hotmart] Brevo email failed for tx=${orderId}:`, emailResult.error);
+  if (emailResult.status !== 'sent') {
+    const reason =
+      emailResult.error ||
+      (emailResult.status === 'queued_preview'
+        ? 'BREVO_API_KEY não configurada (e-mail não enviado via Brevo)'
+        : `Status de e-mail inesperado: ${emailResult.status}`);
+    console.error(
+      `[webhook/hotmart] Email NOT sent for tx=${orderId} (status=${emailResult.status}): ${reason}. Transaction will NOT be marked as processed so webhook retries can deliver.`
+    );
     await recordAlert({
       type: 'email_error',
       orderId,
-      message: 'Error al enviar correo con Brevo (Hotmart)',
+      message: 'Error al enviar correo con Brevo (Hotmart, no marcado como procesado)',
       details: {
         provider: 'hotmart',
-        error: emailResult.error,
+        emailStatus: emailResult.status,
+        error: reason,
         toEmail: targetEmail,
       },
     });
+    return {
+      status: 'email_failed_retryable',
+      message: `Email delivery failed for transaction ${orderId}; not marked as processed`,
+    };
   }
 
   const delivery: DeliveryRecord = {
