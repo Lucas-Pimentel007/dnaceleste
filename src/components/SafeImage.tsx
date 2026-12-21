@@ -6,6 +6,7 @@ interface SafeImageProps {
   alt: string;
   className?: string;
   loading?: 'eager' | 'lazy';
+  decoding?: 'async' | 'sync' | 'auto';
   fetchPriority?: 'high' | 'low' | 'auto';
   width?: number;
   height?: number;
@@ -17,6 +18,7 @@ export function SafeImage({
   alt,
   className = '',
   loading = 'lazy',
+  decoding = 'async',
   fetchPriority,
   width,
   height,
@@ -46,7 +48,7 @@ export function SafeImage({
       width={width}
       height={height}
       loading={loading}
-      decoding={loading === 'eager' ? 'sync' : 'async'}
+      decoding={decoding}
       fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}

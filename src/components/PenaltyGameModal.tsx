@@ -1,5 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { Trophy, ArrowRight } from 'lucide-react';
+import { LOCAL_ASSET_URLS } from '../../shared/constants';
 
 interface PenaltyGameModalProps {
   onClaimPrize: () => void;
@@ -216,8 +217,12 @@ export function PenaltyGameModal({ onClaimPrize }: PenaltyGameModalProps) {
                 }}
               >
                 <img
-                  src="https://i.ibb.co/S4rf7kWr/FILE-8.webp"
+                  src={LOCAL_ASSET_URLS.goalkeeper}
                   alt="Portero"
+                  width={418}
+                  height={460}
+                  loading="lazy"
+                  decoding="async"
                   draggable={false}
                   className="h-full w-auto max-w-none object-contain object-bottom select-none"
                 />

@@ -31,6 +31,22 @@ export const ASSET_URLS = {
 
 export type AssetKey = keyof typeof ASSET_URLS;
 
+/** Optimized self-hosted WebP assets served directly from /public/images */
+export const LOCAL_ASSET_URLS = {
+  hero: '/images/hero.webp',
+  quizQ1: '/images/quiz-q1.webp',
+  quizPain: '/images/quiz-pain.webp',
+  quizGlory: '/images/quiz-glory.webp',
+  mascot: '/images/mascot.webp',
+  model01: '/images/model-01.webp',
+  model02: '/images/model-02.webp',
+  model03: '/images/model-03.webp',
+  model04: '/images/model-04.webp',
+  raffleShirt: '/images/raffle-shirt.webp',
+  raffleCup: '/images/raffle-cup.webp',
+  goalkeeper: '/images/goalkeeper.webp',
+} as const;
+
 export function getProxyAssetUrl(key: AssetKey): string {
   return `/api/assets/image/${key}`;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  LOCAL_ASSET_URLS,
   getModelById,
-  getProxyAssetUrl,
   type ModelId,
 } from '../../shared/constants';
 
@@ -119,7 +119,7 @@ export function CertificateCanvas({
 
       // Certificate number
       const numFontSize = Math.round(width * model.numberBox.fontSize);
-      ctx.font = `700 ${numFontSize}px "JetBrains Mono", monospace`;
+      ctx.font = `700 ${numFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       ctx.fillStyle = model.numberBox.color;
       ctx.fillText(fullNumber, width * model.numberBox.cx, height * model.numberBox.cy);
 
@@ -193,9 +193,9 @@ export function CertificateCanvas({
     };
 
     setLoading(true);
-    const proxyUrl = getProxyAssetUrl(model.assetKey);
+    const localUrl = LOCAL_ASSET_URLS[model.assetKey];
 
-    loadImage(proxyUrl)
+    loadImage(localUrl)
       .catch(() => loadImage(model.imageUrl))
       .then((img) => {
         if (cancelled) return;
