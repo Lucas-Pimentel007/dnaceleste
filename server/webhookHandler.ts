@@ -15,6 +15,7 @@ import {
 } from './pdfGenerator.ts';
 import {
   findLatestSessionByEmail,
+  findSessionByShortCode,
   getDeliveryByOrderId,
   getSessionById,
   recordAlert,
@@ -460,6 +461,319 @@ export async function processCaktoPurchaseEvent(
   return {
     status: 'processed',
     message: `Delivery generated for order ${orderId}`,
+    delivery,
+  };
+}
+
+export interface HotmartWebhookOrigin {
+  src?: string | null;
+  sck?: string | null;
+  xcod?: string | null;
+}
+
+export interface HotmartWebhookPayload {
+  id?: string;
+  event?: string;
+  version?: string;
+  data?: {
+    buyer?: {
+      email?: string;
+      name?: string;
+      checkout_phone?: string;
+      phone?: string;
+    };
+    purchase?: {
+      transaction?: string;
+      status?: string;
+      origin?: HotmartWebhookOrigin | string | null;
+      tracking?: {
+        external_code?: string | null;
+        source_sck?: string | null;
+        source?: string | null;
+      } | null;
+    };
+    product?: {
+      id?: number | string;
+      name?: string;
+    };
+  };
+}
+
+export function verifyHotmartHottok(
+  headerValue: string | undefined,
+  secret: string
+): VerifySignatureResult {
+  const expectedStr = secret.trim();
+  if (!expectedStr) {
+    return { valid: false, reason: 'HOTMART_HOTTOK is empty' };
+  }
+  if (!headerValue || !headerValue.trim()) {
+    return { valid: false, reason: 'Missing X-HOTMART-HOTTOK header' };
+  }
+  const provided = Buffer.from(headerValue.trim(), 'utf8');
+  const expected = Buffer.from(expectedStr, 'utf8');
+  if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
+    return { valid: false, reason: 'Invalid X-HOTMART-HOTTOK header' };
+  }
+  return { valid: true };
+}
+
+export function extractHotmartOriginCandidates(payload: HotmartWebhookPayload): string[] {
+  const candidates: string[] = [];
+  const push = (val: unknown) => {
+    if (typeof val !== 'string') return;
+    const trimmed = val.trim();
+    if (trimmed.length > 0 && !candidates.includes(trimmed)) {
+      candidates.push(trimmed);
+    }
+  };
+
+  const origin = payload.data?.purchase?.origin;
+  if (typeof origin === 'string') {
+    push(origin);
+  } else if (origin && typeof origin === 'object') {
+    push(origin.xcod);
+    push(origin.src);
+    push(origin.sck);
+  }
+
+  const tracking = payload.data?.purchase?.tracking;
+  if (tracking && typeof tracking === 'object') {
+    push(tracking.external_code);
+    push(tracking.source_sck);
+    push(tracking.source);
+  }
+
+  return candidates;
+}
+
+export async function processHotmartPurchaseEvent(
+  payload: HotmartWebhookPayload,
+  baseUrl: string
+): Promise<ProcessWebhookResult> {
+  const eventName = typeof payload.event === 'string' ? payload.event.trim().toUpperCase() : '';
+  if (eventName !== 'PURCHASE_APPROVED') {
+    console.info(`[webhook/hotmart] Ignoring event '${eventName || 'unknown'}'`);
+    return {
+      status: 'ignored',
+      message: `Event '${eventName}' ignored`,
+    };
+  }
+
+  const rawTransaction = (payload.data?.purchase?.transaction || '').toString().trim();
+  if (!rawTransaction) {
+    console.warn('[webhook/hotmart] Missing data.purchase.transaction in PURCHASE_APPROVED');
+    return {
+      status: 'ignored',
+      message: 'Missing data.purchase.transaction',
+    };
+  }
+  const orderId = rawTransaction.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+  // Strict idempotency by Hotmart transaction ID
+  const existing = await getDeliveryByOrderId(orderId);
+  if (existing) {
+    console.info(`[webhook/hotmart] Transaction ${orderId} already processed; skipping duplicate`);
+    return {
+      status: 'already_processed',
+      message: `Transaction ${orderId} was already processed`,
+      delivery: existing,
+    };
+  }
+
+  const buyerEmail = (payload.data?.buyer?.email || '').toString().trim();
+  const webhookBuyerName =
+    (payload.data?.buyer?.name || '').toString().trim() || 'Aficionado Celeste';
+  const buyerPhone = (
+    payload.data?.buyer?.checkout_phone ||
+    payload.data?.buyer?.phone ||
+    ''
+  )
+    .toString()
+    .trim();
+
+  const originCandidates = extractHotmartOriginCandidates(payload);
+
+  // Session lookup: 1) origin shortCode (xcod/src/sck), 2) UUID lookup, 3) buyer email, 4) fallback
+  let session = undefined;
+  let matchedOrigin: string | null = null;
+
+  for (const candidate of originCandidates) {
+    const foundByShort = await findSessionByShortCode(candidate);
+    if (foundByShort) {
+      session = foundByShort;
+      matchedOrigin = candidate;
+      break;
+    }
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidate)) {
+      const foundByUuid = await getSessionById(candidate);
+      if (foundByUuid) {
+        session = foundByUuid;
+        matchedOrigin = candidate;
+        break;
+      }
+    }
+  }
+
+  if (!session && buyerEmail) {
+    session = await findLatestSessionByEmail(buyerEmail);
+  }
+
+  let fallbackUsed = false;
+  let modelId: ModelId = 'bicampeon-2026';
+  let buyerName = webhookBuyerName;
+  let certificateNumber = generateCertificateNumber();
+  let aficionadoDesde = 'Nueva Era Bicampeón';
+
+  if (session) {
+    modelId = session.modelId;
+    buyerName = session.name || webhookBuyerName;
+    certificateNumber = session.certificateNumber;
+    aficionadoDesde = session.aficionadoDesde;
+  } else {
+    fallbackUsed = true;
+    console.warn(
+      `[webhook/hotmart] Session not found for tx=${orderId} (origins=${originCandidates.join(',') || 'none'}); using fallback Bicampeón 2026`
+    );
+    await recordAlert({
+      type: 'missing_session_fallback',
+      orderId,
+      message:
+        'Sesión no encontrada por origin (xcod/src/sck) ni por correo (Hotmart). Se generó entrega automática con Modelo 01 Bicampeón 2026.',
+      details: {
+        provider: 'hotmart',
+        originCandidates,
+        buyerEmail: buyerEmail || null,
+        webhookBuyerName,
+      },
+    });
+  }
+
+  // Hotmart migration is a single product only (NO order bumps)
+  const items = {
+    main: true,
+    whatsapp: false,
+    credencial: false,
+    chance10x: false,
+    bundle: false,
+  };
+
+  const issuedDate = formatDateEsMx(new Date());
+  const deliveryDir = resolveSafeDeliveryDir(orderId);
+  const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
+  const certificatePdfUrl = `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/certificate.pdf`;
+
+  const [certificatePdf, wallpaperBuffers] = await Promise.all([
+    generateCertificatePdf({
+      name: buyerName,
+      dateText: issuedDate,
+      certificateNumber,
+      modelId,
+    }),
+    Promise.all(
+      [1, 2, 3, 4, 5].map((index) =>
+        generateBonusWallpaperPng({
+          index,
+          name: buyerName,
+          certificateNumber,
+        }).then((buffer): WallpaperAttachment => ({ index, buffer }))
+      )
+    ),
+  ]);
+
+  try {
+    fs.writeFileSync(path.resolve(deliveryDir, 'certificate.pdf'), certificatePdf);
+  } catch (err) {
+    console.warn('[webhook/hotmart] Could not cache certificate.pdf to disk:', err);
+  }
+  for (const wp of wallpaperBuffers) {
+    try {
+      fs.writeFileSync(path.resolve(deliveryDir, `wallpaper-${wp.index}.png`), wp.buffer);
+    } catch (err) {
+      console.warn(`[webhook/hotmart] Could not cache wallpaper-${wp.index}.png to disk:`, err);
+    }
+  }
+
+  const wallpaperUrls = [1, 2, 3, 4, 5].map(
+    (idx) => `${cleanBaseUrl}/api/deliveries/${encodeURIComponent(orderId)}/wallpaper/${idx}.png`
+  );
+
+  const targetEmail = buyerEmail || session?.email || 'sin-correo@ejemplo.com';
+  const nowIso = new Date().toISOString();
+
+  // Send same Brevo email (certificate PDF + 5 bonus wallpapers; zero raffle info in email)
+  const emailResult = await sendDeliveryEmail({
+    orderId,
+    toEmail: targetEmail,
+    buyerName,
+    modelId,
+    certificateNumber,
+    aficionadoDesde,
+    issuedDate,
+    items,
+    raffleNumbers: [],
+    certificatePdf,
+    wallpapers: wallpaperBuffers,
+    certificatePdfUrl,
+    wallpaperUrls,
+    deliveryDir,
+  });
+
+  if (emailResult.status === 'error') {
+    console.error(`[webhook/hotmart] Brevo email failed for tx=${orderId}:`, emailResult.error);
+    await recordAlert({
+      type: 'email_error',
+      orderId,
+      message: 'Error al enviar correo con Brevo (Hotmart)',
+      details: {
+        provider: 'hotmart',
+        error: emailResult.error,
+        toEmail: targetEmail,
+      },
+    });
+  }
+
+  const delivery: DeliveryRecord = {
+    orderId,
+    sessionId: session?.id ?? null,
+    fallbackUsed,
+    buyerName,
+    buyerEmail: targetEmail,
+    buyerPhone: buyerPhone || undefined,
+    modelId,
+    certificateNumber,
+    aficionadoDesde,
+    issuedDate,
+    items,
+    raffleTicketCount: 0,
+    raffleNumbers: [],
+    emailSubject: emailResult.subject,
+    emailStatus: emailResult.status,
+    brevoMessageId: emailResult.brevoMessageId,
+    emailError: emailResult.error,
+    whatsappStatus: 'not_purchased',
+    certificatePdfUrl,
+    wallpaperUrls,
+    emailPreviewPath: `/api/deliveries/${encodeURIComponent(orderId)}/email-preview`,
+    createdAt: nowIso,
+  };
+
+  await saveDelivery(delivery);
+
+  if (session) {
+    await updateSession(session.id, {
+      purchasedOrderId: orderId,
+      ...(buyerPhone ? { whatsappPhone: buyerPhone } : {}),
+    });
+  }
+
+  console.info(
+    `[webhook/hotmart] Processed tx=${orderId} session=${session?.id ?? 'fallback'} origin=${matchedOrigin ?? 'none'} email=${emailResult.status}`
+  );
+
+  return {
+    status: 'processed',
+    message: `Delivery generated for Hotmart transaction ${orderId}`,
     delivery,
   };
 }

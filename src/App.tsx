@@ -1,13 +1,16 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Award, Volume2, VolumeX } from 'lucide-react';
 import {
-  DEFAULT_CHECKOUT_URL,
+  CHECKOUT_PRICING,
   LOCAL_ASSET_URLS,
   PROFILE_BY_P1,
-  buildCheckoutUrl,
+  buildCheckoutUrlForProvider,
   formatDateEsMx,
   generateCertificateNumber,
+  generateSessionShortCode,
+  getCheckoutProvider,
   getRecommendedModelId,
+  type CheckoutConfig,
   type ModelId,
   type P1Answer,
   type P2Answer,
@@ -130,6 +133,9 @@ export default function App() {
   const [savingSession, setSavingSession] = useState(false);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionShortCode, setSessionShortCode] = useState<string>(() =>
+    generateSessionShortCode()
+  );
   const [certificateNumber, setCertificateNumber] = useState<string>(() =>
     generateCertificateNumber()
   );
@@ -142,7 +148,7 @@ export default function App() {
   // Offer timer (12:00)
   const [secondsLeft, setSecondsLeft] = useState(12 * 60);
 
-  const [checkoutBaseUrl, setCheckoutBaseUrl] = useState(DEFAULT_CHECKOUT_URL);
+  const [checkoutConfig, setCheckoutConfig] = useState<CheckoutConfig>(CHECKOUT_PRICING.cakto);
 
   // Background anthem audio state — src is attached lazily only on first user gesture
   const [isMuted, setIsMuted] = useState(false);
@@ -155,17 +161,36 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const issuedDate = useMemo(() => formatDateEsMx(new Date()), []);
 
-  // Load public checkout URL from backend config
+  // Load single atomic checkout config (provider, price, anchor, checkoutUrl) from backend
   useEffect(() => {
     fetch('/api/config')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.checkoutUrl) {
-          setCheckoutBaseUrl(data.checkoutUrl);
-        }
+        if (!data) return;
+        const provider = getCheckoutProvider(data.provider);
+        const defaults = CHECKOUT_PRICING[provider];
+        setCheckoutConfig({
+          provider,
+          checkoutUrl:
+            typeof data.checkoutUrl === 'string' && data.checkoutUrl.trim().length > 0
+              ? data.checkoutUrl.trim()
+              : defaults.checkoutUrl,
+          priceUsd:
+            typeof data.priceUsd === 'number' && Number.isFinite(data.priceUsd)
+              ? data.priceUsd
+              : defaults.priceUsd,
+          anchorPriceUsd:
+            typeof data.anchorPriceUsd === 'number' && Number.isFinite(data.anchorPriceUsd)
+              ? data.anchorPriceUsd
+              : defaults.anchorPriceUsd,
+          discountPercent:
+            typeof data.discountPercent === 'number' && Number.isFinite(data.discountPercent)
+              ? data.discountPercent
+              : defaults.discountPercent,
+        });
       })
       .catch(() => {
-        // Keep default checkout URL
+        // Keep default Cakto config atomically
       });
   }, []);
 
@@ -334,12 +359,14 @@ export default function App() {
     setSavingSession(true);
 
     const fallbackId = generateClientUuid();
+    const clientShortCode = sessionShortCode || generateSessionShortCode();
     const fallbackModelId = recommendedModelId;
     const fallbackCertNumber = certificateNumber || generateCertificateNumber();
     const nowIso = new Date().toISOString();
 
     const localSessionRecord = {
       id: fallbackId,
+      shortCode: clientShortCode,
       name: cleanName,
       quizAnswers: activeAnswers,
       profileTitle: profile.title,
@@ -361,6 +388,7 @@ export default function App() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            shortCode: clientShortCode,
             name: cleanName,
             quizAnswers: activeAnswers,
             trackingParams: trackingRef.current,
@@ -386,6 +414,7 @@ export default function App() {
       }
 
       setSessionId(session.id);
+      setSessionShortCode(session.shortCode || clientShortCode);
       setCertificateNumber(session.certificateNumber || fallbackCertNumber);
       setSelectedModelId(session.modelId || fallbackModelId);
       saveLocalSession({ ...session, storage: 'server' });
@@ -396,6 +425,7 @@ export default function App() {
         err
       );
       setSessionId(fallbackId);
+      setSessionShortCode(clientShortCode);
       setCertificateNumber(fallbackCertNumber);
       setSelectedModelId(fallbackModelId);
       saveLocalSession(localSessionRecord);
@@ -451,8 +481,14 @@ export default function App() {
   const checkoutHref = useMemo(() => {
     const callbackId = sessionId || 'preview-session';
     const merged = getMergedTrackingParams(trackingRef.current);
-    return buildCheckoutUrl(checkoutBaseUrl, callbackId, merged);
-  }, [checkoutBaseUrl, sessionId, step]);
+    return buildCheckoutUrlForProvider(
+      checkoutConfig.provider,
+      checkoutConfig.checkoutUrl,
+      callbackId,
+      sessionShortCode,
+      merged
+    );
+  }, [checkoutConfig, sessionId, sessionShortCode, step]);
 
   // Force all current URL params onto any external checkout links, forms, or iframes
   // without blocking native <a href> navigation so LowTrack pixel fires InitiateCheckout.
@@ -716,6 +752,9 @@ export default function App() {
                 timerMinutes={timerMinutes}
                 timerSeconds={timerSeconds}
                 checkoutHref={checkoutHref}
+                anchorPriceUsd={checkoutConfig.anchorPriceUsd}
+                priceUsd={checkoutConfig.priceUsd}
+                discountPercent={checkoutConfig.discountPercent}
                 onCheckoutClick={stopAnthem}
                 onChooseOtherModel={() => {
                   setStep('models');
@@ -730,7 +769,12 @@ export default function App() {
       {/* Penalty Minigame Modal (lazy-loaded only when triggered) */}
       {showPenalty && (
         <Suspense fallback={null}>
-          <PenaltyGameModal onClaimPrize={handleClaimPenaltyPrize} />
+          <PenaltyGameModal
+            onClaimPrize={handleClaimPenaltyPrize}
+            anchorPriceUsd={checkoutConfig.anchorPriceUsd}
+            priceUsd={checkoutConfig.priceUsd}
+            discountPercent={checkoutConfig.discountPercent}
+          />
         </Suspense>
       )}
     </div>

@@ -6,6 +6,7 @@ import type { ModelId, PurchasedItems, QuizAnswers } from '../shared/constants.t
 
 export interface SessionRecord {
   id: string;
+  shortCode?: string;
   name: string;
   email?: string;
   quizAnswers: QuizAnswers;
@@ -147,6 +148,7 @@ async function ensurePgTables(): Promise<Pool | null> {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_dna_sessions_email ON dna_sessions (email_lower);
+    CREATE INDEX IF NOT EXISTS idx_dna_sessions_shortcode ON dna_sessions ((payload->>'shortCode'));
 
     CREATE TABLE IF NOT EXISTS dna_deliveries (
       order_id TEXT PRIMARY KEY,
@@ -296,6 +298,34 @@ export async function getSessionById(id: string): Promise<SessionRecord | undefi
     }
   }
   return loadLocalStore().sessions[id];
+}
+
+export async function findSessionByShortCode(
+  shortCode: string
+): Promise<SessionRecord | undefined> {
+  const normalized = shortCode.trim().toLowerCase();
+  if (!normalized || !/^[a-z0-9]{6,30}$/.test(normalized)) return undefined;
+
+  const pool = await ensurePgTables();
+  if (pool) {
+    try {
+      const res = await pool.query(
+        `SELECT payload FROM dna_sessions WHERE LOWER(payload->>'shortCode') = $1 ORDER BY updated_at DESC LIMIT 1`,
+        [normalized]
+      );
+      const found = res.rows[0]?.payload as SessionRecord | undefined;
+      if (found) return found;
+    } catch (err) {
+      console.error('[store] PostgreSQL findSessionByShortCode error, using fallback:', err);
+    }
+  }
+
+  const matches = Object.values(loadLocalStore().sessions).filter(
+    (s) => typeof s.shortCode === 'string' && s.shortCode.trim().toLowerCase() === normalized
+  );
+  if (matches.length === 0) return undefined;
+  matches.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return matches[0];
 }
 
 export async function findLatestSessionByEmail(email: string): Promise<SessionRecord | undefined> {

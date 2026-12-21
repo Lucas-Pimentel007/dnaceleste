@@ -5,10 +5,14 @@ import path from 'path';
 import { z } from 'zod';
 import {
   CAKTO_PRODUCTS,
+  CHECKOUT_PRICING,
   DEFAULT_CHECKOUT_URL,
+  DEFAULT_HOTMART_CHECKOUT_URL,
   PROFILE_BY_P1,
   TRACKING_PARAMS,
   generateCertificateNumber,
+  generateSessionShortCode,
+  getCheckoutProvider,
   getRecommendedModelId,
   type ModelId,
 } from '../shared/constants.ts';
@@ -35,9 +39,12 @@ import {
 import { sendWhatsAppDelivery } from './whatsappService.ts';
 import {
   processCaktoPurchaseEvent,
+  processHotmartPurchaseEvent,
   verifyCaktoBodySecret,
   verifyCaktoSignature,
+  verifyHotmartHottok,
   type CaktoWebhookPayload,
+  type HotmartWebhookPayload,
 } from './webhookHandler.ts';
 
 interface RawBodyRequest extends Request {
@@ -82,6 +89,11 @@ function checkAdminAuth(req: Request, res: Response): boolean {
 }
 
 const createSessionSchema = z.object({
+  shortCode: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9]{6,30}$/)
+    .optional(),
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().email().max(120).optional(),
   quizAnswers: z.object({
@@ -140,9 +152,21 @@ export function createApp() {
 
   // Public runtime config (never leaks secrets)
   app.get('/api/config', (_req, res) => {
+    const provider = getCheckoutProvider(process.env.CHECKOUT_PROVIDER);
+    const pricing = CHECKOUT_PRICING[provider];
+    const checkoutUrl =
+      provider === 'hotmart'
+        ? process.env.HOTMART_CHECKOUT_URL?.trim() || DEFAULT_HOTMART_CHECKOUT_URL
+        : process.env.CHECKOUT_URL?.trim() || DEFAULT_CHECKOUT_URL;
+
     res.json({
-      checkoutUrl: process.env.CHECKOUT_URL?.trim() || DEFAULT_CHECKOUT_URL,
+      provider,
+      checkoutUrl,
+      priceUsd: pricing.priceUsd,
+      anchorPriceUsd: pricing.anchorPriceUsd,
+      discountPercent: pricing.discountPercent,
       webhookConfigured: Boolean(process.env.CAKTO_WEBHOOK_SECRET?.trim()),
+      hotmartWebhookConfigured: Boolean(process.env.HOTMART_HOTTOK?.trim()),
       brevoConfigured: Boolean(process.env.BREVO_API_KEY?.trim()),
       databaseConfigured: isPostgresActive(),
       whatsappConfigured: Boolean(
@@ -193,6 +217,9 @@ export function createApp() {
     const now = new Date().toISOString();
     const payload = {
       id: crypto.randomUUID(),
+      shortCode: parsed.data.shortCode
+        ? parsed.data.shortCode.toLowerCase()
+        : generateSessionShortCode(),
       name: parsed.data.name,
       email: parsed.data.email ? parsed.data.email.toLowerCase() : undefined,
       quizAnswers: parsed.data.quizAnswers,
@@ -317,6 +344,59 @@ export function createApp() {
         error: 'Error processing webhook event',
         detail: err instanceof Error ? err.message : 'Unknown error',
       });
+    }
+  });
+
+  // Hotmart Webhook endpoint v2.0.0 (X-HOTMART-HOTTOK timing-safe verified, single product, idempotent, fast 200)
+  app.post('/api/webhook/hotmart', async (req: RawBodyRequest, res: Response) => {
+    const hottokSecret = process.env.HOTMART_HOTTOK?.trim();
+    const providedHottok = req.header('X-HOTMART-HOTTOK');
+
+    if (hottokSecret) {
+      const check = verifyHotmartHottok(providedHottok, hottokSecret);
+      if (!check.valid) {
+        console.warn(`[webhook/hotmart] Rejected request (401): ${check.reason}`);
+        await recordAlert({
+          type: 'webhook_signature_rejected',
+          message: `Hotmart hottok inválido: ${check.reason}`,
+          details: {
+            provider: 'hotmart',
+            hasHottokHeader: Boolean(providedHottok),
+          },
+        });
+        res.status(401).json({ error: 'Invalid Hotmart hottok' });
+        return;
+      }
+    } else if (isProductionRuntime()) {
+      console.error(
+        '[webhook/hotmart] HOTMART_HOTTOK is missing in production; rejecting request (401).'
+      );
+      res.status(401).json({ error: 'Webhook token not configured' });
+      return;
+    } else {
+      console.warn(
+        '[webhook/hotmart] HOTMART_HOTTOK is not set (dev mode). Configure it in production to enforce X-HOTMART-HOTTOK validation.'
+      );
+    }
+
+    try {
+      const payload = (req.body ?? {}) as HotmartWebhookPayload;
+      const result = await processHotmartPurchaseEvent(payload, getPublicBaseUrl(req));
+      res.status(200).json({ status: result.status, message: result.message });
+    } catch (err) {
+      // Always respond 200 to Hotmart after auth passes so Hotmart does not auto-disable the webhook
+      console.error('[webhook/hotmart] Processing error (returning 200 to prevent auto-disable):', err);
+      const txId = (req.body as HotmartWebhookPayload | undefined)?.data?.purchase?.transaction;
+      await recordAlert({
+        type: 'email_error',
+        orderId: typeof txId === 'string' ? txId.replace(/[^a-zA-Z0-9_-]/g, '_') : undefined,
+        message: 'Error inesperado al procesar webhook de Hotmart (se respondió 200)',
+        details: {
+          provider: 'hotmart',
+          error: err instanceof Error ? err.message : 'Unknown error',
+        },
+      }).catch(() => {});
+      res.status(200).json({ status: 'error_logged', message: 'Webhook received' });
     }
   });
 

@@ -1,7 +1,9 @@
 import { ArrowRight, Check, Lock, Mail, Trophy } from 'lucide-react';
 import {
+  CHECKOUT_PRICING,
   DISCLAIMER_TEXT,
   LOCAL_ASSET_URLS,
+  formatUsd,
   type ModelId,
 } from '../../../shared/constants';
 import { CertificateCanvas } from '../CertificateCanvas';
@@ -15,6 +17,9 @@ interface OfferStepProps {
   timerMinutes: string;
   timerSeconds: string;
   checkoutHref: string;
+  anchorPriceUsd?: number;
+  priceUsd?: number;
+  discountPercent?: number;
   onCheckoutClick: () => void;
   onChooseOtherModel: () => void;
 }
@@ -27,6 +32,9 @@ export default function OfferStep({
   timerMinutes,
   timerSeconds,
   checkoutHref,
+  anchorPriceUsd = CHECKOUT_PRICING.cakto.anchorPriceUsd,
+  priceUsd = CHECKOUT_PRICING.cakto.priceUsd,
+  discountPercent = CHECKOUT_PRICING.cakto.discountPercent,
   onCheckoutClick,
   onChooseOtherModel,
 }: OfferStepProps) {
@@ -56,14 +64,16 @@ export default function OfferStep({
       {/* Price Card — USD only */}
       <div className="relative rounded-2xl border-2 border-[#f0c75e]/70 bg-gradient-to-b from-[#0e2a59] to-[#0b1e3d] px-5 py-4 text-center shadow-[0_8px_28px_rgba(240,199,94,0.18)]">
         <span className="inline-block mb-2 rounded-md bg-gradient-to-r from-[#d4a43a] to-[#f0c75e] px-3 py-0.5 text-[11px] font-extrabold tracking-[0.14em] text-[#061126] uppercase">
-          80% OFF
+          {discountPercent}% OFF
         </span>
         <p className="text-base sm:text-lg font-bold text-slate-200 tabular-nums">
           De{' '}
-          <span className="line-through text-slate-400 font-semibold">US$ 24,50</span>{' '}
+          <span className="line-through text-slate-400 font-semibold">
+            {formatUsd(anchorPriceUsd)}
+          </span>{' '}
           por solo{' '}
           <span className="font-display text-4xl sm:text-5xl font-extrabold text-white align-middle ml-1">
-            US$ 4,90
+            {formatUsd(priceUsd)}
           </span>
         </p>
       </div>
@@ -72,7 +82,7 @@ export default function OfferStep({
       <div className="rounded-2xl border border-[#d4a43a]/50 bg-[#091b3a] px-4 py-3.5 text-center space-y-1.5">
         <div className="flex items-center justify-center gap-2 text-sm font-extrabold text-[#f7dc8d]">
           <Trophy className="w-4 h-4 shrink-0 text-[#f0c75e]" />
-          <span>Premio rescatado: 80% OFF + Bono Secreto</span>
+          <span>Premio rescatado: {discountPercent}% OFF + Bono Secreto</span>
         </div>
         <p className="text-xs sm:text-sm font-semibold text-slate-200 tabular-nums">
           Tu Bono Secreto expira en:{' '}

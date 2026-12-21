@@ -4,6 +4,38 @@ export const SORTEO_PRIZE_TEXT =
   'camiseta oficial del Cruz Azul + vaso térmico + taza + llavero';
 
 export const DEFAULT_CHECKOUT_URL = 'https://pay.cakto.com.br/392vquc_1499806';
+export const DEFAULT_HOTMART_CHECKOUT_URL = 'https://pay.hotmart.com/F109106408R';
+
+export type CheckoutProvider = 'cakto' | 'hotmart';
+
+export interface CheckoutConfig {
+  provider: CheckoutProvider;
+  checkoutUrl: string;
+  priceUsd: number;
+  anchorPriceUsd: number;
+  discountPercent: number;
+}
+
+export const CHECKOUT_PRICING: Record<CheckoutProvider, CheckoutConfig> = {
+  cakto: {
+    provider: 'cakto',
+    checkoutUrl: DEFAULT_CHECKOUT_URL,
+    priceUsd: 4.9,
+    anchorPriceUsd: 24.5,
+    discountPercent: 80,
+  },
+  hotmart: {
+    provider: 'hotmart',
+    checkoutUrl: DEFAULT_HOTMART_CHECKOUT_URL,
+    priceUsd: 7.0,
+    anchorPriceUsd: 35.0,
+    discountPercent: 80,
+  },
+};
+
+export function getCheckoutProvider(raw?: string | null): CheckoutProvider {
+  return (raw || '').trim().toLowerCase() === 'hotmart' ? 'hotmart' : 'cakto';
+}
 
 export const TRACKING_PARAMS = [
   'utm_source',
@@ -478,6 +510,26 @@ export function generateCertificateNumber(): string {
   return `DC-2026-${num}`;
 }
 
+export function generateSessionShortCode(): string {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const length = 16;
+  let suffix = '';
+  const gCrypto = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (gCrypto && typeof gCrypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(length);
+    gCrypto.getRandomValues(bytes);
+    for (let i = 0; i < length; i++) {
+      suffix += chars[bytes[i] % chars.length];
+    }
+  } else {
+    for (let i = 0; i < length; i++) {
+      suffix += chars[Math.floor(Math.random() * chars.length)];
+    }
+  }
+  // 18 chars total, strictly lowercase alphanumeric, zero underscores or hyphens
+  return `dc${suffix}`;
+}
+
 export function buildCheckoutUrl(
   baseCheckoutUrl: string,
   sessionId: string,
@@ -492,6 +544,33 @@ export function buildCheckoutUrl(
     }
   }
   url.searchParams.set('callback', sessionId);
+  return url.toString();
+}
+
+export function buildCheckoutUrlForProvider(
+  provider: CheckoutProvider,
+  baseCheckoutUrl: string,
+  sessionId: string,
+  sessionShortCode: string,
+  trackingParams: Record<string, string>
+): string {
+  if (provider !== 'hotmart') {
+    return buildCheckoutUrl(baseCheckoutUrl, sessionId, trackingParams);
+  }
+  const url = new URL(baseCheckoutUrl || DEFAULT_HOTMART_CHECKOUT_URL);
+  for (const [rawKey, rawValue] of Object.entries(trackingParams)) {
+    const key = rawKey.trim();
+    const value = typeof rawValue === 'string' ? rawValue.trim() : '';
+    if (key.length > 0 && value.length > 0 && !url.searchParams.has(key)) {
+      url.searchParams.set(key, value);
+    }
+  }
+  // Pass short alphanumeric session code (max 30 chars, no underscores) in free Hotmart param `xcod`
+  // without overwriting LowTrack/Meta tracking params (`utm_*`, `sck`, `fbc`, `fbp`).
+  const safeCode = sessionShortCode.replace(/[^a-zA-Z0-9]/g, '').slice(0, 30);
+  if (safeCode.length > 0) {
+    url.searchParams.set('xcod', safeCode);
+  }
   return url.toString();
 }
 
