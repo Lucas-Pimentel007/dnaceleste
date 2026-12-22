@@ -1,6 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { Trophy, ArrowRight } from 'lucide-react';
-import { CHECKOUT_PRICING, LOCAL_ASSET_URLS, formatUsd } from '../../shared/constants';
+import { CHECKOUT_PRICING, LOCAL_ASSET_URLS } from '../../shared/constants';
 
 interface PenaltyGameModalProps {
   onClaimPrize: () => void;
@@ -69,8 +69,6 @@ interface ConfettiPiece {
 
 export function PenaltyGameModal({
   onClaimPrize,
-  anchorPriceUsd = CHECKOUT_PRICING.cakto.anchorPriceUsd,
-  priceUsd = CHECKOUT_PRICING.cakto.priceUsd,
   discountPercent = CHECKOUT_PRICING.cakto.discountPercent,
 }: PenaltyGameModalProps) {
   const [chosenCorner, setChosenCorner] = useState<CornerId | null>(null);
@@ -272,8 +270,11 @@ export function PenaltyGameModal({
                   Premio desbloqueado: {discountPercent}% OFF
                 </p>
                 <p className="text-xs sm:text-sm text-slate-200 mt-1 tabular-nums">
-                  De <span className="line-through opacity-75">{formatUsd(anchorPriceUsd)}</span>{' '}
-                  por solo <strong className="text-white">{formatUsd(priceUsd)}</strong>
+                  De <span className="line-through opacity-75">$865</span> por solo{' '}
+                  <strong className="text-white">$173 pesos</strong>
+                </p>
+                <p className="text-[10px] sm:text-[11px] text-slate-300 mt-0.5">
+                  Precio final con IVA incluido
                 </p>
               </div>
             )}

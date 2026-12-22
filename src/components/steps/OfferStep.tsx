@@ -3,7 +3,6 @@ import {
   CHECKOUT_PRICING,
   DISCLAIMER_TEXT,
   LOCAL_ASSET_URLS,
-  formatUsd,
   type ModelId,
 } from '../../../shared/constants';
 import { CertificateCanvas } from '../CertificateCanvas';
@@ -32,8 +31,6 @@ export default function OfferStep({
   timerMinutes,
   timerSeconds,
   checkoutHref,
-  anchorPriceUsd = CHECKOUT_PRICING.cakto.anchorPriceUsd,
-  priceUsd = CHECKOUT_PRICING.cakto.priceUsd,
   discountPercent = CHECKOUT_PRICING.cakto.discountPercent,
   onCheckoutClick,
   onChooseOtherModel,
@@ -61,20 +58,22 @@ export default function OfferStep({
         </p>
       </div>
 
-      {/* Price Card — USD only */}
+      {/* Price Card — Mexican pesos display */}
       <div className="relative rounded-2xl border-2 border-[#f0c75e]/70 bg-gradient-to-b from-[#0e2a59] to-[#0b1e3d] px-5 py-4 text-center shadow-[0_8px_28px_rgba(240,199,94,0.18)]">
         <span className="inline-block mb-2 rounded-md bg-gradient-to-r from-[#d4a43a] to-[#f0c75e] px-3 py-0.5 text-[11px] font-extrabold tracking-[0.14em] text-[#061126] uppercase">
           {discountPercent}% OFF
         </span>
         <p className="text-base sm:text-lg font-bold text-slate-200 tabular-nums">
           De{' '}
-          <span className="line-through text-slate-400 font-semibold">
-            {formatUsd(anchorPriceUsd)}
-          </span>{' '}
+          <span className="line-through text-slate-400 font-semibold">$865</span>{' '}
           por solo{' '}
           <span className="font-display text-4xl sm:text-5xl font-extrabold text-white align-middle ml-1">
-            {formatUsd(priceUsd)}
-          </span>
+            $173
+          </span>{' '}
+          <span className="text-base sm:text-lg font-bold text-slate-200">pesos</span>
+        </p>
+        <p className="mt-1.5 text-[11px] sm:text-xs font-medium text-slate-300">
+          Precio final con IVA incluido
         </p>
       </div>
 
